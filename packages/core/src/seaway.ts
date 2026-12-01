@@ -248,3 +248,88 @@ export function seaRoute(from: LatLng, to: LatLng, opts: SeaRouteOptions = {}): 
     method,
   };
 }
+
+// ---- ETA from a departure date ----
+
+/** Calendar-day ETA from a departure date + transit days (carriers use calendar days). */
+export function etaFromDate(transitDays: number, etd: Date | string): Date {
+  const start = etd instanceof Date ? etd : new Date(etd);
+  if (Number.isNaN(start.getTime())) return new Date(NaN);
+  const days = Math.max(0, transitDays);
+  return new Date(start.getTime() + days * 86_400_000);
+}
+
+// ---- Route comparison (all chokepoint options side by side) ----
+
+export interface RouteOption {
+  id: string;
+  label: string;
+  distanceKm: number;
+  distanceNm: number;
+  etaDays: number;
+  /** False when the direct arc crosses land (only applies to the 'direct' option). */
+  viable: boolean;
+}
+
+export interface RouteComparison {
+  from: LatLng;
+  to: LatLng;
+  speedKn: number;
+  detourFactor: number;
+  options: RouteOption[];
+  best: RouteOption;
+}
+
+/**
+ * Compare every routing option between two ports: the direct arc (only viable
+ * over water) and the route via each single canal/cape. The shortest viable
+ * option is flagged `best`. Useful for "Suez vs Cape of Good Hope" comparisons.
+ */
+export function compareRoutes(from: LatLng, to: LatLng, opts: SeaRouteOptions = {}): RouteComparison {
+  const speedKn = opts.speedKn && opts.speedKn > 0 ? opts.speedKn : 18;
+  const detourFactor = opts.detourFactor && opts.detourFactor > 0 ? opts.detourFactor : 1.2;
+  const landSamples = opts.landSamples ?? 11;
+
+  const toOption = (id: string, label: string, rawKm: number, viable: boolean): RouteOption => {
+    const distanceKm = Math.round(rawKm);
+    const distanceNm = Math.round(distanceKm / KMS_PER_NM);
+    const etaDays = Math.round((distanceNm / speedKn / 24) * 10) / 10;
+    return { id, label, distanceKm, distanceNm, etaDays, viable };
+  };
+
+  const options: RouteOption[] = [];
+  const directViable = !crossesLand(from, to, landSamples);
+  options.push(toOption('direct', 'Direct open-ocean arc', haversine(from.lat, from.lng, to.lat, to.lng) * detourFactor, directViable));
+  for (const cp of CHOKEPOINTS) {
+    const km = (haversine(from.lat, from.lng, cp.lat, cp.lng) + haversine(cp.lat, cp.lng, to.lat, to.lng)) * detourFactor;
+    options.push(toOption(cp.id, `via ${cp.label}`, km, true));
+  }
+
+  let best = options[0]!;
+  for (const o of options) {
+    if (o.viable && o.distanceKm < best.distanceKm) best = o;
+    if (!best.viable && o.viable) best = o;
+  }
+  return { from, to, speedKn, detourFactor, options, best };
+}
+
+// ---- Carbon emissions estimate ----
+
+/**
+ * Clean Cargo Working Group average emission factor for container ships,
+ * ~0.040 kg CO2e per TEU-km (lane + ship-size dependent; this is a fleet
+ * average). Use only as a planning estimate.
+ */
+export const CCWG_FACTOR_KG_PER_TEU_KM = 0.040;
+
+/** Estimate CO2 emissions in tonnes for a lane: distance (km) × TEU × factor. */
+export function carbonEmissions(
+  distanceKm: number,
+  teu: number,
+  factorKgPerTeuKm: number = CCWG_FACTOR_KG_PER_TEU_KM,
+): number {
+  if (!Number.isFinite(distanceKm) || !Number.isFinite(teu)) return 0;
+  const kg = Math.max(0, distanceKm) * Math.max(0, teu) * factorKgPerTeuKm;
+  const tonnes = kg / 1000;
+  return Math.round(tonnes * 100) / 100;
+}

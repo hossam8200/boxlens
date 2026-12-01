@@ -18,7 +18,10 @@
     "verbatimModuleSyntax": false,
     "noEmit": true,
     "types": ["node"],
-    "baseUrl": "."
+    "baseUrl": ".",
+    "paths": {
+      "@boxlens/core": ["./packages/core/src/index.ts"]
+    }
   },
   "include": ["api"],
   "exclude": ["node_modules"]
