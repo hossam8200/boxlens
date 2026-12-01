@@ -12,13 +12,14 @@ import {
   fetchNagerHolidays,
   fetchFrankfurterRates,
   fetchWorldBankIndicator,
+  fetchWorldBankIndicatorForCountry,
   fetchWorldBankCountries,
   fetchEonetEvents,
   fetchUsgsEarthquakes,
 } from './providers.js';
 import { seaRoute } from './seaway.js';
 import { healthWidget } from './fixtures.js';
-import { getPortConditions, getPortTrend7, portCount } from './portConditions.js';
+import { getPortConditions, getPortTrend7, portCount, resolveRepresentativePort } from './portConditions.js';
 import { nearestWpi, nearestWpiList, WPI_PORT_COUNT } from './portIndex.js';
 import type { DashboardId, WidgetPayload, Provenance, DataClass } from '../../app/src/dashboards/framework/types.js';
 import type { ProviderLimit } from './quota.js';
@@ -92,13 +93,13 @@ export async function resolveWidget(
       case 'weather':
         return await resolveWeatherWidget(widgetId, filters);
       case 'chokepoints':
-        return await resolveChokepointsWidget(widgetId);
+        return await resolveChokepointsWidget(widgetId, filters);
       case 'trade':
-        return await resolveTradeWidget(widgetId);
+        return await resolveTradeWidget(widgetId, filters);
       case 'cost':
-        return await resolveCostWidget(widgetId);
+        return await resolveCostWidget(widgetId, filters);
       case 'vessel':
-        return await resolveVesselWidget(widgetId);
+        return await resolveVesselWidget(widgetId, filters);
       case 'health':
         return await resolveHealthWidget(widgetId);
       default:
@@ -440,20 +441,15 @@ async function resolveComplianceWidget(
 
 // ---- Weather widgets (Open-Meteo Marine + risk score) ----
 
-// A small fallback port-coordinate table when the filter is empty / unknown.
-const PORT_COORDS: Record<string, { lat: number; lng: number; country: string; name: string }> = {
-  DEHAM: { lat: 53.54, lng: 9.98, country: 'DE', name: 'Hamburg' },
-  NLRTM: { lat: 51.95, lng: 4.07, country: 'NL', name: 'Rotterdam' },
-  SGSGP: { lat: 1.26, lng: 103.84, country: 'SG', name: 'Singapore' },
-  CNSHA: { lat: 31.22, lng: 121.48, country: 'CN', name: 'Shanghai' },
-  USLAX: { lat: 33.74, lng: -118.27, country: 'US', name: 'Los Angeles' },
-  AEDXB: { lat: 25.27, lng: 55.30, country: 'AE', name: 'Dubai' },
-};
-
+// Resolve the selected port via the full 17k-port seaports registry (the same
+// path the executive/compliance dashboards use) so marine + risk + holidays
+// widgets react to the port/country filter. Previously this used a 6-port
+// hardcoded table (PORT_COORDS) that fell back to Rotterdam for every port not
+// in it — so Alexandria, Singapore, New York etc. all returned Rotterdam's
+// weather. Falls back to Rotterdam only when the selected port is genuinely
+// unknown (no coordinates in the registry or the fallback table).
 function resolvePort(filters: { port?: string; country?: string }) {
-  const code = (filters.port ?? '').toUpperCase();
-  if (code && PORT_COORDS[code]) return { code, ...PORT_COORDS[code] };
-  return { code: 'NLRTM', ...PORT_COORDS.NLRTM! };
+  return resolveRepresentativePort(filters);
 }
 
 async function resolveWeatherWidget(
@@ -543,7 +539,10 @@ async function resolveWeatherWidget(
 
 // ---- Chokepoints widgets (NASA EONET + USGS; IMF transit UNAVAILABLE) ----
 
-async function resolveChokepointsWidget(widgetId: string): Promise<WidgetPayload> {
+async function resolveChokepointsWidget(
+  widgetId: string,
+  filters: { port?: string; country?: string },
+): Promise<WidgetPayload> {
   if (widgetId === 'eonet-events') {
     const r = await fetchEonetEvents(14);
     return {
@@ -589,21 +588,38 @@ async function resolveChokepointsWidget(widgetId: string): Promise<WidgetPayload
     // Chokepoint-aware sea-distance + ETA showcase for major container lanes.
     // Pure offline computation (packages/core seaway) — gives the Chokepoints
     // dashboard real transit content where IMF PortWatch is UNAVAILABLE.
-    const LANES = [
+    // When a port/country is selected, anchor the lanes to that port
+    // (origin = representative port for the scope) so the widget reacts to
+    // the filter; otherwise show the showcase of major container lanes.
+    const origin = filters.port || filters.country ? resolveRepresentativePort(filters) : null;
+    const MAJOR_DESTS = [
+      { name: 'Rotterdam', lat: 51.95, lng: 4.07 },
+      { name: 'Shanghai', lat: 31.22, lng: 121.48 },
+      { name: 'Singapore', lat: 1.26, lng: 103.84 },
+      { name: 'Los Angeles', lat: 33.74, lng: -118.27 },
+      { name: 'Dubai', lat: 25.27, lng: 55.3 },
+    ];
+    const SHOWCASE_LANES = [
       { from: { name: 'Rotterdam', lat: 51.95, lng: 4.07 }, to: { name: 'Shanghai', lat: 31.22, lng: 121.48 } },
       { from: { name: 'Shanghai', lat: 31.22, lng: 121.48 }, to: { name: 'Los Angeles', lat: 33.74, lng: -118.27 } },
       { from: { name: 'Rotterdam', lat: 51.95, lng: 4.07 }, to: { name: 'Los Angeles', lat: 33.74, lng: -118.27 } },
       { from: { name: 'Singapore', lat: 1.26, lng: 103.84 }, to: { name: 'Rotterdam', lat: 51.95, lng: 4.07 } },
       { from: { name: 'Shanghai', lat: 31.22, lng: 121.48 }, to: { name: 'Hamburg', lat: 53.54, lng: 9.98 } },
     ];
+    const LANES = origin
+      ? MAJOR_DESTS
+          .filter((d) => d.name !== origin.name)
+          .map((d) => ({ from: { name: origin.name, lat: origin.lat, lng: origin.lng }, to: d }))
+      : SHOWCASE_LANES;
     const computed = LANES.map((l) => ({
       lane: `${l.from.name} \u2192 ${l.to.name}`,
       r: seaRoute(l.from, l.to),
     }));
+    const headLane = LANES[0]!;
     const head = computed[0]!;
     return {
       value: head.r.distanceKm,
-      unit: 'km Rotterdam\u2192Shanghai',
+      unit: `km ${headLane.from.name}\u2192${headLane.to.name}`,
       provenance: buildProvenance({
         source: 'BoxLens sea-route estimator (offline)',
         class: 'ESTIMATE',
@@ -630,9 +646,45 @@ const WB_INDICATORS: Record<string, { code: string; name: string; unit: string }
   'lpi-overall': { code: 'LP.LPI.OVRL.XQ', name: 'Logistics Performance Index', unit: 'score' },
 };
 
-async function resolveTradeWidget(widgetId: string): Promise<WidgetPayload> {
+async function resolveTradeWidget(
+  widgetId: string,
+  filters: { port?: string; country?: string },
+): Promise<WidgetPayload> {
   const ind = WB_INDICATORS[widgetId];
   if (!ind) return unavailable(widgetId, 'trade', `Unknown widget "${widgetId}".`);
+  const cc = filters.country?.toUpperCase();
+  // Country scope: show that country's most-recent value so the widget reacts
+  // to the country filter (e.g. Egypt trade % of GDP). Falls back to UNAVAILABLE
+  // when the World Bank has no recent value published for that country.
+  if (cc) {
+    const r = await fetchWorldBankIndicatorForCountry(ind.code, cc);
+    const row = r.data;
+    if (!row || row.value === null) {
+      return {
+        value: null,
+        provenance: buildProvenance({
+          source: `World Bank — ${ind.name}`,
+          class: 'UNAVAILABLE',
+          ttl: 604800,
+          stale: r.stale,
+          method: `No World Bank ${ind.name} value published for ${cc}.`,
+        }),
+      };
+    }
+    return {
+      value: row.value,
+      unit: ind.unit,
+      provenance: buildProvenance({
+        source: `World Bank — ${ind.name}`,
+        class: 'ANNUAL',
+        ttl: 604800,
+        stale: r.stale,
+        attribution: 'World Bank Open Data (most recent value, mrnev=1)',
+      }),
+      rows: [{ Country: row.country, ISO3: row.iso3, Value: row.value, Year: row.year }],
+    };
+  }
+  // No country filter: global Top-20 ranking (existing behaviour).
   const [r, countries] = await Promise.all([
     fetchWorldBankIndicator(ind.code),
     fetchWorldBankCountries().catch(() => new Set<string>()),
@@ -664,19 +716,68 @@ async function resolveTradeWidget(widgetId: string): Promise<WidgetPayload> {
 
 // ---- Cost & Currency widgets (Frankfurter ECB FX) ----
 
-async function resolveCostWidget(widgetId: string): Promise<WidgetPayload> {
+// ISO2 country code → ISO 4217 currency, for the currencies Frankfurter/ECB
+// actually quotes (≈30 majors). Used so the fx-rates widget reacts to the
+// country filter: when the selected country's currency is an ECB rate, the
+// headline becomes USD→that currency. Countries whose currency is NOT an ECB
+// rate (e.g. EG→EGP, AE→AED) fall back to the default majors table.
+const FRANKFURTER_CURRENCIES = new Set([
+  'EUR', 'USD', 'GBP', 'JPY', 'AUD', 'BGN', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK',
+  'DKK', 'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'KRW', 'MXN', 'MYR', 'NOK',
+  'NZD', 'PHP', 'PLN', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'ZAR',
+]);
+const COUNTRY_CURRENCY: Record<string, string> = {
+  US: 'USD', CN: 'CNY', JP: 'JPY', GB: 'GBP', SG: 'SGD', IN: 'INR', AU: 'AUD',
+  CA: 'CAD', CH: 'CHF', HK: 'HKD', KR: 'KRW', MX: 'MXN', MY: 'MYR', NO: 'NOK',
+  NZ: 'NZD', PH: 'PHP', PL: 'PLN', SE: 'SEK', TH: 'THB', TR: 'TRY', ZA: 'ZAR',
+  BR: 'BRL', CZ: 'CZK', DK: 'DKK', HU: 'HUF', ID: 'IDR', IL: 'ILS', IS: 'ISK',
+  RO: 'RON', BG: 'BGN',
+  // Eurozone (shared EUR)
+  DE: 'EUR', FR: 'EUR', IT: 'EUR', ES: 'EUR', NL: 'EUR', BE: 'EUR', AT: 'EUR',
+  IE: 'EUR', PT: 'EUR', FI: 'EUR', GR: 'EUR', SK: 'EUR', LT: 'EUR', LV: 'EUR',
+  SI: 'EUR', EE: 'EUR', CY: 'EUR', MT: 'EUR', LU: 'EUR', HR: 'EUR',
+};
+
+async function resolveCostWidget(
+  widgetId: string,
+  filters: { port?: string; country?: string },
+): Promise<WidgetPayload> {
   if (widgetId === 'fx-rates') {
-    const r = await fetchFrankfurterRates('USD', ['EUR', 'GBP', 'CNY', 'JPY', 'AED', 'SGD']);
+    const cc = filters.country?.toUpperCase();
+    const cur = cc ? COUNTRY_CURRENCY[cc] : undefined;
+    // Headline = the selected country's currency when it is an ECB rate (and not
+    // USD, the base). Reactive to the country filter. Otherwise fall back to the
+    // default majors table (AED was previously in the target list but is not an
+    // ECB rate, so Frankfurter silently dropped it — removed for honesty).
+    const majors = ['EUR', 'GBP', 'CNY', 'JPY', 'SGD'];
+    const headline = cur && cur !== 'USD' && FRANKFURTER_CURRENCIES.has(cur) ? cur : null;
+    const targets = headline
+      ? [headline, ...majors.filter((m) => m !== headline)]
+      : majors;
+    const r = await fetchFrankfurterRates('USD', targets);
+    const prov = buildProvenance({
+      source: 'Frankfurter (ECB reference rates)',
+      class: 'DAILY',
+      ttl: 43200,
+      stale: r.stale,
+      attribution: '© European Central Bank / Frankfurter',
+    });
+    if (headline && r.data.rates[headline] != null) {
+      const headRate = r.data.rates[headline]!;
+      const otherRates = Object.entries(r.data.rates).filter(([k]) => k !== headline);
+      return {
+        value: headRate,
+        unit: `USD/${headline}`,
+        provenance: prov,
+        rows: [{ Pair: `USD/${headline}`, Rate: headRate }].concat(
+          otherRates.map(([k, v]) => ({ Pair: `USD/${k}`, Rate: v })),
+        ),
+      };
+    }
     return {
       value: r.data.date,
       unit: 'ECB rate date',
-      provenance: buildProvenance({
-        source: 'Frankfurter (ECB reference rates)',
-        class: 'DAILY',
-        ttl: 43200,
-        stale: r.stale,
-        attribution: '© European Central Bank / Frankfurter',
-      }),
+      provenance: prov,
       rows: Object.entries(r.data.rates).map(([k, v]) => ({ Pair: `USD/${k}`, Rate: v })),
     };
   }
@@ -701,27 +802,47 @@ async function resolveCostWidget(widgetId: string): Promise<WidgetPayload> {
 
 // ---- Vessel widgets (aisstream.io — UNAVAILABLE without key) ----
 
-async function resolveVesselWidget(widgetId: string): Promise<WidgetPayload> {
+async function resolveVesselWidget(
+  widgetId: string,
+  filters: { port?: string; country?: string },
+): Promise<WidgetPayload> {
   // Voyage ETA showcase — real (estimated) transit content for the major
   // container lanes. Gives the Vessel dashboard genuine content alongside the
   // honest AIS-unavailable cards. Pure offline (packages/core seaway) — never
   // depends on the AIS key.
   if (widgetId === 'voyage-eta') {
-    const LANES = [
+    // When a port/country is selected, anchor the lanes to that port
+    // (origin = representative port for the scope) so the widget reacts to
+    // the filter; otherwise show the showcase of major container lanes.
+    const origin = filters.port || filters.country ? resolveRepresentativePort(filters) : null;
+    const MAJOR_DESTS = [
+      { name: 'Rotterdam', lat: 51.95, lng: 4.07 },
+      { name: 'Shanghai', lat: 31.22, lng: 121.48 },
+      { name: 'Singapore', lat: 1.26, lng: 103.84 },
+      { name: 'Los Angeles', lat: 33.74, lng: -118.27 },
+      { name: 'Dubai', lat: 25.27, lng: 55.3 },
+    ];
+    const SHOWCASE_LANES = [
       { from: { name: 'Rotterdam', lat: 51.95, lng: 4.07 }, to: { name: 'Shanghai', lat: 31.22, lng: 121.48 } },
       { from: { name: 'Shanghai', lat: 31.22, lng: 121.48 }, to: { name: 'Los Angeles', lat: 33.74, lng: -118.27 } },
       { from: { name: 'Singapore', lat: 1.26, lng: 103.84 }, to: { name: 'Rotterdam', lat: 51.95, lng: 4.07 } },
       { from: { name: 'Yantian', lat: 22.59, lng: 114.31 }, to: { name: 'Jebel Ali', lat: 25.01, lng: 55.06 } },
       { from: { name: 'Los Angeles', lat: 33.74, lng: -118.27 }, to: { name: 'Savannah', lat: 32.08, lng: -81.09 } },
     ];
+    const LANES = origin
+      ? MAJOR_DESTS
+          .filter((d) => d.name !== origin.name)
+          .map((d) => ({ from: { name: origin.name, lat: origin.lat, lng: origin.lng }, to: d }))
+      : SHOWCASE_LANES;
     const computed = LANES.map((l) => ({
       lane: `${l.from.name} \u2192 ${l.to.name}`,
       r: seaRoute(l.from, l.to),
     }));
+    const headLane = LANES[0]!;
     const head = computed[0]!;
     return {
       value: head.r.etaDays,
-      unit: 'd Rotterdam\u2192Shanghai',
+      unit: `d ${headLane.from.name}\u2192${headLane.to.name}`,
       provenance: buildProvenance({
         source: 'BoxLens sea-route estimator (offline)',
         class: 'ESTIMATE',

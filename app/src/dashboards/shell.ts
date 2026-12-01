@@ -154,8 +154,12 @@ export function mountShell(root: HTMLElement): Shell {
       title.textContent = meta ? `${meta.icon} ${meta.title}` : '';
       // Breadcrumb: "Dashboards / <title>" inside a dashboard, just "Dashboards" on the gallery.
       crumb.textContent = meta ? `Dashboards › ${meta.title}` : 'Dashboards';
-      // Filter bar visible only inside a dashboard.
-      if (meta) filterHost.appendChild(buildFilterBar());
+      // Filter bar visible only inside a dashboard — except Health, whose
+      // widgets are all platform-wide (budget / cache / breaker / errors) and
+      // don't depend on a port or country. Showing the selector there implied a
+      // reactivity that never happened.
+      if (meta && id !== 'health') filterHost.appendChild(buildFilterBar());
+      else if (meta) filterHost.appendChild(el('span', { class: 'muted small', style: 'align-self:center' }, ['Platform-wide metrics — no port/country filter']));
       else filterHost.appendChild(el('span', { class: 'muted small', style: 'align-self:center' }, ['Pick a dashboard']));
       return;
     }

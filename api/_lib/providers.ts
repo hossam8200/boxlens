@@ -223,6 +223,40 @@ export async function fetchWorldBankIndicator(
 }
 
 /**
+ * Fetch a single country's most-recent value for a World Bank indicator.
+ *
+ * The WB country path accepts ISO2 (EG) or ISO3 (EGY); we pass the filter's
+ * ISO2 directly. Used by the trade widgets when a country is selected so they
+ * show that country's value (e.g. Egypt trade % of GDP) instead of the global
+ * ranking. Returns null when the WB has no recent value for that
+ * country/indicator pair.
+ */
+export async function fetchWorldBankIndicatorForCountry(
+  indicatorCode: string,
+  iso2: string,
+): Promise<{ data: WbRow | null; fetchedAt: number; stale: boolean }> {
+  const cc = iso2.toUpperCase();
+  const url =
+    `https://api.worldbank.org/v2/country/${cc}/indicator/${indicatorCode}` +
+    `?format=json&per_page=5&mrnev=1`;
+  const swr = await getOrFetch(`wb:${indicatorCode}:${cc}`, 604800, async () => {
+    const r = await guardedFetch('world-bank', url, `wb:${indicatorCode}:${cc}`, 604800);
+    const arr = (r.json as unknown[])[1] as
+      | Array<{ countryiso3code?: string; country?: { value?: string }; value?: number | null; date?: string }>
+      | undefined;
+    const row = (arr ?? []).find((x) => x.value !== null && x.value !== undefined);
+    if (!row) return null;
+    return {
+      country: row.country?.value ?? '',
+      iso3: row.countryiso3code ?? '',
+      value: row.value ?? null,
+      year: Number(row.date ?? 0),
+    } as WbRow;
+  });
+  return { data: swr.value, fetchedAt: swr.fetchedAt, stale: swr.stale };
+}
+
+/**
  * Real ISO3 country codes — excludes World Bank aggregate regions (Africa
  * Eastern & Southern, Arab World, World, …), which carry `region.id === 'NA'`.
  * Cached for a week via guardedFetch. Used to filter indicator records down to

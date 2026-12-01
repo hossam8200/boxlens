@@ -160,6 +160,24 @@ function scopePorts(filters: {
   };
 }
 
+/**
+ * Resolve the representative port for a filter scope — the selected port, the
+ * first port of a country scope, or a major port for the global sample.
+ *
+ * Used by dashboards that need a single port's coordinates (weather marine +
+ * risk, vessel voyage-eta, chokepoints sea-route) so they react to the
+ * port/country filter instead of a hardcoded Rotterdam. Falls back to
+ * MAJOR_PORTS[0] (Rotterdam) only when the selected port is genuinely unknown
+ * (no coordinates in the registry or the fallback table).
+ */
+export function resolveRepresentativePort(filters: {
+  port?: string;
+  country?: string;
+}): ScopePort {
+  const { trendPort } = scopePorts(filters);
+  return trendPort ?? MAJOR_PORTS[0]!;
+}
+
 /** Fetch real per-port conditions for the scope (cached 30 min, shared across widgets). */
 export async function getPortConditions(filters: {
   port?: string;
