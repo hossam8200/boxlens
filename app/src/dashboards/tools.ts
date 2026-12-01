@@ -96,60 +96,99 @@ function injectAc(root: HTMLElement, slotId: string, opts: {
   slot.replaceWith(acField(opts));
 }
 
-interface ToolDef { id: string; icon: string; title: string; blurb: string; badge: string; }
+type GroupId = 'docs-tariffs' | 'cost' | 'ops';
+interface ToolGroup { id: GroupId; label: string; accent: string; }
+const GROUPS: ToolGroup[] = [
+  { id: 'docs-tariffs', label: 'Documents & Tariffs', accent: 'var(--cat-docs)' },
+  { id: 'cost', label: 'Cost & Commercial', accent: 'var(--cat-cost)' },
+  { id: 'ops', label: 'Operations & Cargo', accent: 'var(--cat-ops)' },
+];
+interface ToolDef { id: string; icon: string; title: string; blurb: string; badge: string; group: GroupId; }
+// Ordered 1–10 by workflow group; the index (+1) is the tile/chip number.
 const TOOLS: ToolDef[] = [
-  { id: 'docs', icon: '📄', title: 'Shipping Documents Generator', badge: 'OFFLINE', blurb: 'Commercial Invoice, Packing List, B/L, SLI, Certificate of Origin → PDF.' },
-  { id: 'hs', icon: '🔢', title: 'HS Code + Tariff Lookup', badge: 'OFFLINE', blurb: 'HS-6 commodity search + indicative MFN duties for US/EU/CN/JP.' },
-  { id: 'incoterms', icon: '⚖️', title: 'Incoterms 2020 Risk Matrix', badge: 'OFFLINE', blurb: 'Risk/cost transfer, carriage, insurance, clearance — all 11 terms.' },
-  { id: 'demurrage', icon: '⏱', title: 'Demurrage & Detention', badge: 'OFFLINE', blurb: 'Free time + per-day charges for 8 carriers, 20/40 ft.' },
-  { id: 'claims', icon: '⚖️', title: 'Cargo Claims Limit', badge: 'OFFLINE', blurb: 'Hague-Visby / Hamburg / Rotterdam SDR limits → USD.' },
-  { id: 'tracking', icon: '🛰', title: 'Carrier Tracking Aggregator', badge: 'LINKS', blurb: 'One number → every carrier’s official tracking page.' },
-  { id: 'baf', icon: '⛽', title: 'Bunker + BAF Calculator', badge: 'OFFLINE', blurb: 'Fuel cost + trade-formula Bunker Adjustment Factor per TEU.' },
-  { id: 'dg', icon: '☣️', title: 'DG Compatibility Checker', badge: 'OFFLINE', blurb: 'IMDG class-vs-class segregation (codes 1–4).' },
-  { id: 'pallet', icon: '📦', title: 'Pallet & Packaging Wizard', badge: 'OFFLINE', blurb: 'Boxes-per-layer, layers, total cartons + layout grid.' },
-  { id: 'lc', icon: '📋', title: 'Letter of Credit Checker', badge: 'OFFLINE', blurb: 'UCP 600 presentation check with discrepancy tests.' },
+  { id: 'docs', icon: '📄', title: 'Shipping Documents Generator', badge: 'OFFLINE', group: 'docs-tariffs', blurb: 'Commercial Invoice, Packing List, B/L, SLI, Certificate of Origin → PDF.' },
+  { id: 'hs', icon: '🔢', title: 'HS Code + Tariff Lookup', badge: 'OFFLINE', group: 'docs-tariffs', blurb: 'HS-6 commodity search + indicative MFN duties for US/EU/CN/JP.' },
+  { id: 'incoterms', icon: '⚖️', title: 'Incoterms 2020 Risk Matrix', badge: 'OFFLINE', group: 'docs-tariffs', blurb: 'Risk/cost transfer, carriage, insurance, clearance — all 11 terms.' },
+  { id: 'demurrage', icon: '⏱', title: 'Demurrage & Detention', badge: 'OFFLINE', group: 'cost', blurb: 'Free time + per-day charges for 8 carriers, 20/40 ft.' },
+  { id: 'claims', icon: '⚖️', title: 'Cargo Claims Limit', badge: 'OFFLINE', group: 'cost', blurb: 'Hague-Visby / Hamburg / Rotterdam SDR limits → USD.' },
+  { id: 'baf', icon: '⛽', title: 'Bunker + BAF Calculator', badge: 'OFFLINE', group: 'cost', blurb: 'Fuel cost + trade-formula Bunker Adjustment Factor per TEU.' },
+  { id: 'lc', icon: '📋', title: 'Letter of Credit Checker', badge: 'OFFLINE', group: 'cost', blurb: 'UCP 600 presentation check with discrepancy tests.' },
+  { id: 'tracking', icon: '🛰', title: 'Carrier Tracking Aggregator', badge: 'LINKS', group: 'ops', blurb: 'One number → every carrier’s official tracking page.' },
+  { id: 'dg', icon: '☣️', title: 'DG Compatibility Checker', badge: 'OFFLINE', group: 'ops', blurb: 'IMDG class-vs-class segregation (codes 1–4).' },
+  { id: 'pallet', icon: '📦', title: 'Pallet & Packaging Wizard', badge: 'OFFLINE', group: 'ops', blurb: 'Boxes-per-layer, layers, total cartons + layout grid.' },
 ];
 
 export function renderTools(root: HTMLElement): void {
   root.innerHTML = '';
 
-  // ---- Header ----
-  const head = el('div', { class: 'glass vgm-head' });
+  // ---- Compact header (one row) ----
+  const head = el('div', { class: 'glass vgm-head tools-head-compact' });
   head.innerHTML =
-    '<div class="vgm-head-row"><div><h1>Trade Tools</h1>' +
-    '<p class="muted">Ten standalone shipping &amp; trade tools. Pick a tile below to open a tool — ' +
-    'key fields (shipper, country, port, currency, Incoterms, carrier, HS code) autocomplete as you type. All offline, all free.</p></div>' +
-    '<span class="dc-badge dc-live"><span class="dot"></span>OFFLINE · client-side</span></div>';
+    '<div class="vgm-head-row"><h1>Trade Tools</h1>' +
+    '<span class="dc-badge dc-live"><span class="dot"></span>OFFLINE · client-side</span></div>' +
+    '<p class="tiny muted tools-head-hint">Pick a tile below to open a tool · key fields (shipper, country, port, currency, Incoterms, carrier, HS) autocomplete as you type.</p>';
   root.appendChild(head);
 
-  // ---- Tile-button grid (the ten tools as buttons) ----
-  const tiles = el('div', { class: 'tile-grid tools-tiles', role: 'list' });
-  for (const t of TOOLS) {
-    const tile = el('button', {
-      type: 'button',
-      class: 'tile',
-      'data-tool': t.id,
-      'aria-label': `Open ${t.title}`,
-      role: 'listitem',
-    });
-    tile.innerHTML =
-      `<div class="tile-icon">${t.icon}</div>` +
-      `<div class="tile-body"><div class="tile-title">${esc(t.title)}</div>` +
-      `<div class="tile-blurb muted small">${esc(t.blurb)}</div></div>` +
-      `<div class="tile-foot"><span class="dc-badge dc-live"><span class="dot"></span>${esc(t.badge)}</span>` +
-      `<span class="status-hint">Open →</span></div>`;
-    tile.addEventListener('click', () => selectTool(t.id));
-    tiles.appendChild(tile);
+  // ---- Tool launcher: contained panel, grouped + labeled rows, numbered,
+  //      color-striped tiles (the prominent "pick a tool" zone). ----
+  const launcher = el('section', { class: 'glass tool-launcher' });
+  launcher.innerHTML =
+    '<div class="tool-launcher-head"><h2>Pick a tool</h2>' +
+    '<span class="tiny muted">10 tools · grouped by workflow</span></div>';
+  const tilesWrap = el('div', { class: 'tools-tiles', role: 'list' });
+  for (const g of GROUPS) {
+    const groupTools = TOOLS.filter((t) => t.group === g.id);
+    const grp = el('div', { class: 'tool-group', 'data-cat': g.id, role: 'group',
+      'aria-label': g.label });
+    grp.innerHTML =
+      `<div class="tool-group-label"><span class="tool-group-stripe"></span>` +
+      `<span class="tool-group-name">${esc(g.label)}</span>` +
+      `<span class="tiny muted tool-group-count">${groupTools.length}</span></div>`;
+    const grid = el('div', { class: 'tile-grid tool-group-grid' });
+    for (const t of groupTools) {
+      const num = TOOLS.findIndex((x) => x.id === t.id) + 1;
+      const tile = el('button', {
+        type: 'button',
+        class: 'tile',
+        'data-tool': t.id,
+        'data-cat': t.group,
+        'aria-label': `Open ${t.title}`,
+        role: 'listitem',
+      });
+      tile.innerHTML =
+        `<span class="tile-num">${num}</span>` +
+        `<span class="tile-stripe"></span>` +
+        `<div class="tile-icon-chip">${t.icon}</div>` +
+        `<div class="tile-body"><div class="tile-title">${esc(t.title)}</div>` +
+        `<div class="tile-blurb muted small">${esc(t.blurb)}</div></div>` +
+        `<div class="tile-foot"><span class="dc-badge dc-live"><span class="dot"></span>${esc(t.badge)}</span>` +
+        `<span class="status-hint"></span></div>`;
+      tile.addEventListener('click', () => selectTool(t.id));
+      grid.appendChild(tile);
+    }
+    grp.appendChild(grid);
+    tilesWrap.appendChild(grp);
   }
-  root.appendChild(tiles);
+  launcher.appendChild(tilesWrap);
+  root.appendChild(launcher);
 
-  // ---- Active-tool breadcrumb ----
-  const bar = el('div', { class: 'tools-active-bar glass' });
-  bar.innerHTML =
-    '<span class="tiny muted">Showing:</span> ' +
-    '<span id="toolsActiveName" class="mono"></span>' +
-    '<span class="tools-hint tiny">— pick another tile above to switch tools</span>';
-  root.appendChild(bar);
+  // ---- Sticky compact switcher bar: breadcrumb + 10 numbered chips, always
+  //      reachable while you are deep in a tool's form/results. ----
+  const switcher = el('div', { class: 'glass tool-switcher' });
+  const chipsHtml = TOOLS.map((t) => {
+    const num = TOOLS.findIndex((x) => x.id === t.id) + 1;
+    return `<button type="button" class="switch-chip" data-tool="${t.id}" data-cat="${t.group}" ` +
+      `title="${escAttr(t.title)}" aria-label="${escAttr(t.title)}">` +
+      `<span class="switch-chip-num">${num}</span><span class="switch-chip-dot"></span></button>`;
+  }).join('');
+  switcher.innerHTML =
+    '<div class="tool-switcher-cur"><span class="tiny muted">Showing</span>' +
+    '<span id="toolsActiveName" class="mono"></span></div>' +
+    `<div class="tool-switcher-chips">${chipsHtml}</div>`;
+  root.appendChild(switcher);
+  for (const chip of switcher.querySelectorAll<HTMLButtonElement>('.switch-chip')) {
+    chip.addEventListener('click', () => selectTool(chip.dataset.tool ?? ''));
+  }
 
   // ---- Panel: every tool card rendered; only the active one is shown ----
   const panel = el('div', { class: 'tools-panel', id: 'toolsPanel' });
@@ -165,21 +204,13 @@ export function renderTools(root: HTMLElement): void {
   root.appendChild(panel);
 
   // ---- Wire each tool (cards are in the DOM; hidden ones still wire fine) ----
-  wireDocs(root);
-  wireHs(root);
-  wireIncoterms(root);
-  wireDemurrage(root);
-  wireClaims(root);
-  wireTracking(root);
-  wireBaf(root);
-  wireDg(root);
-  wirePallet(root);
-  wireLc(root);
+  wireDocs(root); wireHs(root); wireIncoterms(root); wireDemurrage(root);
+  wireClaims(root); wireTracking(root); wireBaf(root); wireDg(root); wirePallet(root); wireLc(root);
 
   // ---- Default to the first tool ----
   selectTool(TOOLS[0]!.id);
 
-  // ---- Show one tool at a time + highlight its tile ----
+  // ---- Show one tool at a time + highlight its tile + sticky chip ----
   function selectTool(id: string): void {
     for (const card of root.querySelectorAll<HTMLElement>('.tools-card')) {
       card.hidden = card.id !== `tool-${id}`;
@@ -188,6 +219,11 @@ export function renderTools(root: HTMLElement): void {
       const on = tile.dataset.tool === id;
       tile.classList.toggle('active', on);
       tile.setAttribute('aria-current', on ? 'true' : 'false');
+    }
+    for (const chip of root.querySelectorAll<HTMLButtonElement>('.tool-switcher .switch-chip')) {
+      const on = chip.dataset.tool === id;
+      chip.classList.toggle('active', on);
+      chip.setAttribute('aria-current', on ? 'true' : 'false');
     }
     const name = root.querySelector<HTMLElement>('#toolsActiveName');
     if (name) name.textContent = TOOLS.find((t) => t.id === id)?.title ?? id;
