@@ -12,6 +12,9 @@ node_modules/
 .vercel
 .env*
 
+# keep the example env template tracked (must come after .env* rules)
+!.env.example
+
 # build output (not committed)
 app/dist/
 dist/

@@ -113,7 +113,7 @@ describe('specForSizeType', () => {
   it('returns reefer specs for 45R0', () => {
     const s = specForSizeType('45R0');
     expect(s).not.toBeNull();
-    expect(s!.category ?? true).toBeTruthy();
+    expect(s!.sizeType).toBe('45R0');
     expect(s!.maxGross).toBe(34000);
   });
 

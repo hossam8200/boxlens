@@ -109,10 +109,13 @@ export function mountShell(root: HTMLElement): Shell {
   const vgmBtn = el('button', { class: 'dash-pill dash-pill-aux', title: 'VGM & container tools' });
   vgmBtn.innerHTML = '<span class="ico">🧮</span><span class="lbl">VGM</span>';
   vgmBtn.addEventListener('click', () => navigateVgm());
+  const toolsBtn = el('button', { class: 'dash-pill dash-pill-aux', title: 'Trade tools' });
+  toolsBtn.innerHTML = '<span class="ico">🧰</span><span class="lbl">Tools</span>';
+  toolsBtn.addEventListener('click', () => navigateTools());
   const apiBtn = el('button', { class: 'dash-pill dash-pill-aux', title: 'Platform & API' });
   apiBtn.innerHTML = '<span class="ico">⚡</span><span class="lbl">API</span>';
   apiBtn.addEventListener('click', () => navigateApi());
-  auxNav.append(featBtn, vgmBtn, apiBtn);
+  auxNav.append(featBtn, vgmBtn, toolsBtn, apiBtn);
 
   topbar.append(brand, crumb, title, railWrap, auxNav, themeBtn);
   // Filter bar is shown only inside a dashboard (added per-render below).
@@ -134,11 +137,12 @@ export function mountShell(root: HTMLElement): Shell {
     navigate,
   };
 
-  type Mode = 'dashboards' | 'features' | 'vgm' | 'api';
+  type Mode = 'dashboards' | 'features' | 'vgm' | 'tools' | 'api';
   const MODE_META: Record<Mode, { title: string; crumb: string; hint: string }> = {
     dashboards: { title: '', crumb: 'Dashboards', hint: 'Pick a dashboard' },
     features: { title: '✨ Features & Capabilities', crumb: 'Features', hint: 'Overview of every capability' },
     vgm: { title: '🧮 VGM & Container tools', crumb: 'VGM', hint: 'ISO 6346 + VGM Method 2 (native)' },
+    tools: { title: '🧰 Trade Tools', crumb: 'Tools', hint: '10 standalone shipping & trade calculators' },
     api: { title: '⚡ Platform & API', crumb: 'API', hint: 'Live platform status & endpoints' },
   };
   function setActive(id: DashboardId | null, mode: Mode = 'dashboards'): void {
@@ -147,6 +151,7 @@ export function mountShell(root: HTMLElement): Shell {
     }
     featBtn.classList.toggle('active', mode === 'features');
     vgmBtn.classList.toggle('active', mode === 'vgm');
+    toolsBtn.classList.toggle('active', mode === 'tools');
     apiBtn.classList.toggle('active', mode === 'api');
     filterHost.innerHTML = '';
     if (mode === 'dashboards') {
@@ -245,6 +250,29 @@ export function mountShell(root: HTMLElement): Shell {
     void renderVgmPage();
   }
 
+  function navigateTools(): void {
+    if (typeof history !== 'undefined') history.replaceState(null, '', '#/tools');
+    location.hash = '#/tools';
+    void renderToolsPage();
+  }
+
+  // Trade Tools — the ten standalone shipping & trade calculators (§B).
+  async function renderToolsPage(): Promise<void> {
+    const my = ++renderToken;
+    setActive(null, 'tools');
+    content.innerHTML = '';
+    try {
+      const mod = await import('./tools');
+      if (my !== renderToken) return; // a newer render started mid-import; abort
+      content.innerHTML = '';
+      mod.renderTools(content);
+    } catch (err) {
+      content.appendChild(el('div', { class: 'glass unavailable-state' }, [
+        `Failed to load Trade Tools: ${err instanceof Error ? err.message : String(err)}`,
+      ]));
+    }
+  }
+
   // Native VGM & container tool — the classic "Check" view rebuilt inside the
   // modern shell with @boxlens/core (ISO 6346 + VGM Method 2). NO iframe: the
   // whole app is one application under one URL.
@@ -312,6 +340,10 @@ export function mountShell(root: HTMLElement): Shell {
       void renderVgmPage();
       return;
     }
+    if (hash === '#/tools' || hash.startsWith('#/tools')) {
+      void renderToolsPage();
+      return;
+    }
     if (hash === '#/api' || hash.startsWith('#/api')) {
       void renderApiPage();
       return;
@@ -330,6 +362,8 @@ export function mountShell(root: HTMLElement): Shell {
     void renderFeaturesPage();
   } else if (initHash === '#/vgm' || initHash.startsWith('#/vgm')) {
     void renderVgmPage();
+  } else if (initHash === '#/tools' || initHash.startsWith('#/tools')) {
+    void renderToolsPage();
   } else if (initHash === '#/api' || initHash.startsWith('#/api')) {
     void renderApiPage();
   } else if (!readDashboard()) {

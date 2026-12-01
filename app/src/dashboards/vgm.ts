@@ -3,7 +3,7 @@
 // container number / BIC owner / size-type. Reuses @boxlens/core (ISO 6346,
 // size/type, VGM Method 2, chokepoint-aware sea route) — no business-rule
 // changes, only UX/UI + layout. Reached at #/vgm; tab deep-links via #/vgm?tab=.
-import { iso6346, sizetype, seaway, vgm, container } from '@boxlens/core';
+import { iso6346, sizetype, seaway, vgm, container, containerx, vgmx, routex } from '@boxlens/core';
 import type { ValidationResult, ContainerSpec } from '@boxlens/core';
 import { el } from './framework/components';
 import { dashMap, type MapPoint } from './framework/map';
@@ -520,6 +520,11 @@ export function renderVgm(root: HTMLElement): void {
   drawRecent(root);
   setTab(initialTab);
 
+  // ---- v2.8 A-extensions: append the new Container / VGM / Route tools ----
+  buildContainerTools();
+  buildVgmTools();
+  buildRouteTools();
+
   // ---- core logic (scoped to `root`) ----
   function slashHandler(e: KeyboardEvent): void {
     if (!root.isConnected) return; // stale handler from a prior render — no-op
@@ -1007,6 +1012,577 @@ export function renderVgm(root: HTMLElement): void {
     const t = seaway.carbonEmissions(km, teu);
     box.innerHTML = '<div class="vgm-kv-grid">' + kv('Distance', fmt(km, 'km')) + kv('TEU', String(teu)) + kv('CO₂e', '<b>' + t.toLocaleString('en-US') + ' t</b>') + '</div>' +
       '<div class="tiny muted">Estimate: distance × TEU × 0.040 kg/TEU·km (Clean Cargo Working Group fleet average). Verify against the carrier’s verified emissions report.</div>';
+  }
+
+  // =========================================================================
+  // v2.8 A-extensions — Container / VGM / Route tool cards
+  // =========================================================================
+  /** Append a card (HTML string) to a panel element. */
+  function appendCard(panelId: string, html: string): HTMLElement {
+    const panel = $<HTMLElement>(`#${panelId}`)!;
+    const wrap = el('div', {});
+    wrap.innerHTML = html;
+    // Move the top-level .vgm-card child into the panel (keep flat structure).
+    const card = wrap.firstElementChild as HTMLElement | null;
+    if (card) panel.appendChild(card);
+    return card ?? panel;
+  }
+
+  // ---- Container tab extras ----
+  function buildContainerTools(): void {
+    // ISO 17712 seal validator
+    appendCard('panel-container',
+      '<div class="glass vgm-card">' +
+      '<h3>ISO 17712 seal validator</h3>' +
+      '<p class="muted tiny">Validate a high-security bolt/cable seal serial + class (H/I/S). H = high-security (door-seal grade).</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="sealNo">Seal number</label><input id="sealNo" class="vgm-input mono" placeholder="H12345678" /></div>' +
+      '<div><label for="sealCls">Seal class</label><select id="sealCls" class="vgm-input"><option value="">Auto</option><option value="H">H — high-security</option><option value="I">I — indicative</option><option value="S">S — security</option></select></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="sealGo" type="button">Validate</button></div>' +
+      '<div id="sealResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#sealGo')!.addEventListener('click', () => {
+      const raw = $<HTMLInputElement>('#sealNo')!.value;
+      const cls = $<HTMLSelectElement>('#sealCls')!.value;
+      const r = containerx.validateSeal(raw, cls || undefined);
+      const box = $<HTMLElement>('#sealResult')!;
+      let html = statusBadge(r.ok ? 'valid' : 'invalid', r.ok ? 'Valid seal' : 'Invalid', r.errors.join('; ') || `Normalized ${r.normalized}`);
+      html += '<div class="vgm-kv-grid">' +
+        kv('Normalized', esc(r.normalized || '—')) +
+        kv('Class', r.class ? `${r.class} — ${esc(containerx.sealClassLabel(r.class))}` : '—') +
+        kv('Length band', esc(r.lengthBand)) + '</div>';
+      box.innerHTML = html;
+    });
+
+    // ACEP inspection window
+    appendCard('panel-container',
+      '<div class="glass vgm-card">' +
+      '<h3>ACEP (CSC) inspection window</h3>' +
+      '<p class="muted tiny">CSC Automatic Continuous Examination Programme: a container is re-inspected at intervals ≤ 30 months. Mark format ACEP-CC-NNNNNN.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="acepMark">ACEP mark</label><input id="acepMark" class="vgm-input mono" placeholder="ACEP-US-001234" /></div>' +
+      '<div><label for="acepLast">Last inspection (YYYY-MM)</label><input id="acepLast" class="vgm-input mono" type="month" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="acepGo" type="button">Compute next due</button></div>' +
+      '<div id="acepResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#acepGo')!.addEventListener('click', () => {
+      const mark = $<HTMLInputElement>('#acepMark')!.value;
+      const last = $<HTMLInputElement>('#acepLast')!.value;
+      const r = containerx.acepInspect(mark, last || undefined);
+      const box = $<HTMLElement>('#acepResult')!;
+      let html = statusBadge(r.ok ? 'valid' : 'invalid', r.ok ? 'ACEP parsed' : 'Mark invalid', r.normalized || r.warnings.join('; '));
+      html += '<div class="vgm-kv-grid">' +
+        kv('Mark', esc(r.normalized)) +
+        kv('Country', esc(r.country ?? '—')) +
+        kv('Number', esc(r.number ?? '—')) +
+        kv('Last inspection', esc(r.lastInspection ?? '—')) +
+        kv('Window', r.monthsWindow + ' months') +
+        kv('Next due', '<b>' + esc(r.nextInspection ?? '—') + '</b>') + '</div>';
+      if (r.warnings.length) html += '<div class="vgm-alert vgm-warn">' + r.warnings.map(esc).join('<br>') + '</div>';
+      box.innerHTML = html;
+    });
+
+    // Reefer setpoint helper
+    const reeferOpts = Object.keys(containerx.REEFER_COMMODITIES)
+      .map((k) => `<option value="${k}">${esc(containerx.REEFER_COMMODITIES[k]!.label)}</option>`).join('');
+    appendCard('panel-container',
+      '<div class="glass vgm-card">' +
+      '<h3>Reefer setpoint helper</h3>' +
+      '<p class="muted tiny">Recommended carriage conditions by commodity (USDA / USPHS / COA guidelines). Always confirm with the shipper’s carriage instructions.</p>' +
+      '<div class="vgm-calc-grid"><div><label for="reefCom">Commodity</label><select id="reefCom" class="vgm-input">' + reeferOpts + '</select></div></div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="reefGo" type="button">Show setpoint</button></div>' +
+      '<div id="reefResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    const drawReefer = (): void => {
+      const r = containerx.reeferForCommodity($<HTMLSelectElement>('#reefCom')!.value);
+      const box = $<HTMLElement>('#reefResult')!;
+      if (!r) { box.innerHTML = '<div class="vgm-alert vgm-warn">Pick a commodity.</div>'; return; }
+      const s = r.spec;
+      box.innerHTML = statusBadge('valid', r.label, s.frozen ? 'Frozen cargo' : 'Chilled cargo') +
+        '<div class="vgm-kv-grid">' +
+        kv('Setpoint', '<b>' + s.setpointC + ' °C</b> · ' + containerx.cToF(s.setpointC) + ' °F') +
+        kv('Humidity', s.humidityPct != null ? s.humidityPct + ' %' : 'run dry') +
+        kv('Ventilation', s.ventilationCbmHr != null ? s.ventilationCbmHr + ' CBM/h' : 'off') +
+        kv('Mode', s.frozen ? 'Frozen (thermostat)' : 'Chilled (CA-able)') + '</div>' +
+        '<div class="tiny muted" style="margin-top:8px">' + esc(s.notes) + '</div>';
+    };
+    $<HTMLButtonElement>('#reefGo')!.addEventListener('click', drawReefer);
+    drawReefer();
+
+    // Floor loading limit
+    const flOpts = container.listContainerDims().map((d) => `<option value="${esc(d.key)}">${esc(d.label)}</option>`).join('');
+    appendCard('panel-container',
+      '<div class="glass vgm-card">' +
+      '<h3>Floor loading limit (kg/m²)</h3>' +
+      '<p class="muted tiny">Uniform distributed floor load = max payload ÷ internal floor area. Includes the ISO 668 test floor load (872 kg/m²) + wheeled concentrated-load limit.</p>' +
+      '<div class="vgm-calc-grid"><div><label for="flST">Container type</label><select id="flST" class="vgm-input">' + flOpts + '</select></div></div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="flGo" type="button">Compute</button></div>' +
+      '<div id="flResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#flGo')!.addEventListener('click', () => {
+      const r = containerx.floorLoad($<HTMLSelectElement>('#flST')!.value);
+      const box = $<HTMLElement>('#flResult')!;
+      if (!r) { box.innerHTML = '<div class="vgm-alert vgm-warn">Select a container type.</div>'; return; }
+      box.innerHTML = '<div class="vgm-kv-grid">' +
+        kv('Floor area', r.floorAreaM2 != null ? r.floorAreaM2 + ' m²' : '—') +
+        kv('Max payload', fmt(r.maxPayloadKg, 'kg')) +
+        kv('Practical load', r.practicalKgPerM2 != null ? '<b>' + r.practicalKgPerM2 + ' kg/m²</b>' : '—') +
+        kv('ISO 668 test', r.isoTestKgPerM2 + ' kg/m²') +
+        kv('Concentrated', r.isoConcentratedKg + ' kg / 30.5 cm') + '</div>' +
+        (r.warnings.length ? '<div class="tiny muted">' + esc(r.warnings.join(' ')) + '</div>' : '');
+    });
+
+    // 2D pallet pattern optimizer
+    appendCard('panel-container',
+      '<div class="glass vgm-card">' +
+      '<h3>2D pallet pattern optimizer</h3>' +
+      '<p class="muted tiny">Mixed-orientation floor packing: splits the floor into bands laid in opposite orientations to beat a single-orientation layout.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="ppST">Container type</label><select id="ppST" class="vgm-input">' + flOpts + '</select></div>' +
+      '<div><label for="ppP">Pallet</label><select id="ppP" class="vgm-input"><option value="eu">Euro 1200×800</option><option value="us">US 1219×1016</option><option value="iso">ISO 1140×1140</option><option value="asia">Asia 1100×1100</option></select></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="ppGo" type="button">Optimize</button></div>' +
+      '<div id="ppResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#ppGo')!.addEventListener('click', () => {
+      const d = container.CONTAINER_DIMS[$<HTMLSelectElement>('#ppST')!.value];
+      const p = container.PALLETS[$<HTMLSelectElement>('#ppP')!.value as 'eu' | 'us' | 'iso' | 'asia'];
+      const box = $<HTMLElement>('#ppResult')!;
+      if (!d || !p || d.internalLmm == null || d.internalWmm == null) { box.innerHTML = '<div class="vgm-alert vgm-warn">Pick a box-type container + pallet.</div>'; return; }
+      const r = containerx.palletPattern(d.internalLmm, d.internalWmm, p.lmm, p.wmm);
+      box.innerHTML = '<div class="vgm-kv-grid">' +
+        kv('Pallets fit', '<b>' + r.count + '</b>') +
+        kv('Layout', esc(r.layout)) +
+        kv('Floor used', r.floorUsedPct + '%') + '</div>' +
+        '<div class="tiny muted">Bands: ' + r.bands.map((b) => `${b.cols}×${b.rows} ${b.orient} (${b.count})`).join(' + ') + '</div>';
+    });
+
+    // Door clearance / usable volume
+    appendCard('panel-container',
+      '<div class="glass vgm-card">' +
+      '<h3>Door clearance &amp; usable volume</h3>' +
+      '<p class="muted tiny">Nominal CBM ignores side-wall corrugation + door-header height loss. Adjusted usable volume accounts for both.</p>' +
+      '<div class="vgm-calc-grid"><div><label for="uvST">Container type</label><select id="uvST" class="vgm-input">' + flOpts + '</select></div></div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="uvGo" type="button">Compute</button></div>' +
+      '<div id="uvResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#uvGo')!.addEventListener('click', () => {
+      const r = containerx.usableVolume($<HTMLSelectElement>('#uvST')!.value);
+      const box = $<HTMLElement>('#uvResult')!;
+      if (!r) { box.innerHTML = '<div class="vgm-alert vgm-warn">Select a container type.</div>'; return; }
+      box.innerHTML = '<div class="vgm-kv-grid">' +
+        kv('Nominal CBM', r.nominalCbm != null ? String(r.nominalCbm) : '—') +
+        kv('Usable CBM', r.usableCbm != null ? '<b>' + r.usableCbm + '</b>' : '—') +
+        kv('Loss', r.lossPct + '%') +
+        kv('Door opening', r.doorClearanceMm ? `${(r.doorClearanceMm.width / 1000).toFixed(2)} × ${(r.doorClearanceMm.height / 1000).toFixed(2)} m` : '—') + '</div>';
+    });
+
+    // IICL damage survey
+    appendCard('panel-container',
+      '<div class="glass vgm-card">' +
+      '<h3>IICL damage survey (checklist)</h3>' +
+      '<p class="muted tiny">Build a quick IICL-6 container inspection survey — tick defect families per zone, get a pass/fail summary. Surveyor + date + container below.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="iiclCn">Container no.</label><input id="iiclCn" class="vgm-input mono" placeholder="CSQU3054383" /></div>' +
+      '<div><label for="iiclDate">Survey date</label><input id="iiclDate" class="vgm-input" type="date" /></div>' +
+      '<div><label for="iiclBy">Surveyor</label><input id="iiclBy" class="vgm-input" placeholder="IICL Surveyor A" /></div>' +
+      '</div>' +
+      '<div id="iiclZones" class="vgm-iicl-zones"></div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="iiclGo" type="button">Build report</button></div>' +
+      '<div id="iiclResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    const zonesBox = $<HTMLElement>('#iiclZones')!;
+    zonesBox.innerHTML = containerx.IICL_ZONES.map((z) =>
+      '<div class="vgm-iicl-zone"><div class="tiny muted">' + esc(z.label) + '</div>' +
+      z.families.map((f) => `<label class="vgm-iicl-row"><span>${esc(f.label)}</span>` +
+      `<input class="vgm-input iicl-count" data-zone="${escAttr(z.id)}" data-family="${escAttr(f.code)}" type="number" inputmode="numeric" min="0" placeholder="0" /></label>`).join('') +
+      '</div>').join('');
+    $<HTMLButtonElement>('#iiclGo')!.addEventListener('click', () => {
+      const entries = Array.from(zonesBox.querySelectorAll<HTMLInputElement>('.iicl-count'))
+        .map((inp) => ({ zoneId: inp.dataset.zone!, familyCode: inp.dataset.family!, count: +(inp.value || 0) }))
+        .filter((e) => e.count > 0);
+      const r = containerx.buildSurvey({
+        containerNo: $<HTMLInputElement>('#iiclCn')!.value || '—',
+        surveyDate: $<HTMLInputElement>('#iiclDate')!.value || new Date().toISOString().slice(0, 10),
+        surveyor: $<HTMLInputElement>('#iiclBy')!.value || '—',
+        entries,
+      });
+      const box = $<HTMLElement>('#iiclResult')!;
+      box.innerHTML = statusBadge(r.pass ? 'valid' : 'invalid', r.pass ? 'Pass — clean' : 'Defects found', `${r.totalDefects} defect(s) across ${r.zonesAffected} zone(s)`) +
+        '<div class="vgm-kv-grid">' +
+        kv('Container', esc(r.containerNo)) +
+        kv('Date', esc(r.surveyDate)) +
+        kv('Surveyor', esc(r.surveyor)) +
+        kv('Total defects', String(r.totalDefects)) + '</div>' +
+        (r.entries.length ? '<div class="vgm-table-wrap" style="overflow-x:auto"><table class="vgm-cheat"><thead><tr><th>Zone</th><th>Defect</th><th>Count</th></tr></thead><tbody>' +
+        r.entries.map((e) => `<tr><td>${esc(e.zoneId)}</td><td>${esc(e.familyCode)}</td><td class="mono">${e.count}</td></tr>`).join('') +
+        '</tbody></table></div>' : '');
+    });
+  }
+
+  // ---- VGM tab extras ----
+  function buildVgmTools(): void {
+    // VERMAS export
+    appendCard('panel-vgm',
+      '<div class="glass vgm-card">' +
+      '<h3>VERMAS UN/EDIFACT export</h3>' +
+      '<p class="muted tiny">Emit a minimal VERMAS message (D.96A) for transmitting a VGM to the carrier/terminal. Plain text — drop into an EDI translator.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="vmCn">Container no.</label><input id="vmCn" class="vgm-input mono" placeholder="CSQU3054383" /></div>' +
+      '<div><label for="vmST">Size/type</label><input id="vmST" class="vgm-input mono" placeholder="42G1" /></div>' +
+      '<div><label for="vmBl">B/L no.</label><input id="vmBl" class="vgm-input" placeholder="BL-2026-001" /></div>' +
+      '<div><label for="vmVgm">VGM (kg)</label><input id="vmVgm" class="vgm-input" type="number" placeholder="29700" /></div>' +
+      '<div><label for="vmM">Method</label><select id="vmM" class="vgm-input"><option value="2">2 — Calculation</option><option value="1">1 — Weighing</option></select></div>' +
+      '<div><label for="vmDate">Weigh date</label><input id="vmDate" class="vgm-input" type="date" /></div>' +
+      '<div><label for="vmParty">Weighing party</label><input id="vmParty" class="vgm-input" placeholder="Weighbridge A" /></div>' +
+      '<div><label for="vmShip">Shipper code</label><input id="vmShip" class="vgm-input" placeholder="ACME" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="vmGo" type="button">Generate VERMAS</button></div>' +
+      '<div id="vmResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#vmGo')!.addEventListener('click', () => {
+      const r = vgmx.buildVermas({
+        containerNo: $<HTMLInputElement>('#vmCn')!.value,
+        sizeType: $<HTMLInputElement>('#vmST')!.value,
+        blNo: $<HTMLInputElement>('#vmBl')!.value,
+        vgmKg: numVal('#vmVgm'),
+        method: (Number($<HTMLSelectElement>('#vmM')!.value) === 1 ? 1 : 2),
+        weighDate: $<HTMLInputElement>('#vmDate')!.value,
+        weighingParty: $<HTMLInputElement>('#vmParty')!.value,
+        shipperCode: $<HTMLInputElement>('#vmShip')!.value,
+      });
+      const box = $<HTMLElement>('#vmResult')!;
+      box.innerHTML = statusBadge(r.warnings.length ? 'invalid' : 'valid', `${r.segments} segments`, r.warnings.join('; ') || 'VERMAS message built') +
+        '<pre class="vgm-edi mono small">' + esc(r.text) + '</pre>';
+    });
+
+    // Method 1 vs 2 discrepancy
+    appendCard('panel-vgm',
+      '<div class="glass vgm-card">' +
+      '<h3>Method 1 vs Method 2 discrepancy</h3>' +
+      '<p class="muted tiny">When both methods are recorded, a divergence &gt; 2% signals a tare / dunnage / weighbridge error — investigate before filing.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="mcM1">Method 1 (kg)</label><input id="mcM1" class="vgm-input" type="number" placeholder="30000" /></div>' +
+      '<div><label for="mcM2">Method 2 (kg)</label><input id="mcM2" class="vgm-input" type="number" placeholder="29200" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="mcGo" type="button">Compare</button></div>' +
+      '<div id="mcResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#mcGo')!.addEventListener('click', () => {
+      const r = vgmx.compareMethods(numVal('#mcM1'), numVal('#mcM2'));
+      const box = $<HTMLElement>('#mcResult')!;
+      box.innerHTML = statusBadge(r.withinTolerance ? 'valid' : 'invalid', r.withinTolerance ? 'Within tolerance' : 'Exceeds tolerance', r.verdict) +
+        '<div class="vgm-kv-grid">' +
+        kv('Method 1', fmt(r.method1Kg, 'kg')) +
+        kv('Method 2', fmt(r.method2Kg, 'kg')) +
+        kv('Difference', fmt(r.diffKg, 'kg')) +
+        kv('Divergence', r.diffPct + '%') +
+        kv('Tolerance', r.tolerancePct + '%') + '</div>';
+    });
+
+    // Tank hydrostatic Method 2
+    appendCard('panel-vgm',
+      '<div class="glass vgm-card">' +
+      '<h3>Tank container — hydrostatic Method 2</h3>' +
+      '<p class="muted tiny">For ISO tanks: VGM = tare + (loaded volume × density at carriage temp) + residue. Density corrected from 15 °C.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="tkTare">Tare (kg)</label><input id="tkTare" class="vgm-input" type="number" placeholder="3650" /></div>' +
+      '<div><label for="tkVol">Loaded volume (L)</label><input id="tkVol" class="vgm-input" type="number" placeholder="24000" /></div>' +
+      '<div><label for="tkDens">Density @15°C (kg/L)</label><input id="tkDens" class="vgm-input" type="number" step="0.001" placeholder="0.840" /></div>' +
+      '<div><label for="tkTemp">Carriage temp (°C)</label><input id="tkTemp" class="vgm-input" type="number" placeholder="25" /></div>' +
+      '<div><label for="tkRes">Residue (kg)</label><input id="tkRes" class="vgm-input" type="number" placeholder="0" /></div>' +
+      '<div><label for="tkMg">Max gross (kg)</label><input id="tkMg" class="vgm-input" type="number" placeholder="30480" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="tkGo" type="button">Compute</button></div>' +
+      '<div id="tkResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#tkGo')!.addEventListener('click', () => {
+      const r = vgmx.tankMethod2({
+        tareKg: numVal('#tkTare'), volumeLitres: numVal('#tkVol'), density15: numVal('#tkDens'),
+        tempC: numVal('#tkTemp'), residueKg: numVal('#tkRes'), maxGrossKg: numVal('#tkMg') || undefined,
+      });
+      const box = $<HTMLElement>('#tkResult')!;
+      box.innerHTML = statusBadge(r.within ? 'valid' : 'invalid', r.within ? 'Within max gross' : 'Over limit', r.warnings.join('; ') || 'Computed') +
+        '<div class="vgm-kv-grid">' +
+        kv('Density @ temp', r.densityAtTemp + ' kg/L') +
+        kv('Cargo', fmt(r.cargoKg, 'kg')) +
+        kv('VGM', '<b>' + r.vgm + ' kg</b>') +
+        kv('Max gross', r.maxGross ? String(r.maxGross) : '—') + '</div>';
+    });
+
+    // B/L cargo weight reconciliation
+    appendCard('panel-vgm',
+      '<div class="glass vgm-card">' +
+      '<h3>B/L cargo weight reconciliation</h3>' +
+      '<p class="muted tiny">VGM − tare − B/L cargo = implied packing + dunnage. A negative value flags an under-declared VGM or over-declared cargo.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="blVgm">VGM (kg)</label><input id="blVgm" class="vgm-input" type="number" placeholder="29700" /></div>' +
+      '<div><label for="blCargo">B/L cargo sum (kg)</label><input id="blCargo" class="vgm-input" type="number" placeholder="25000" /></div>' +
+      '<div><label for="blTare">Tare (kg)</label><input id="blTare" class="vgm-input" type="number" placeholder="3700" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="blGo" type="button">Reconcile</button></div>' +
+      '<div id="blResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#blGo')!.addEventListener('click', () => {
+      const r = vgmx.reconcileBl(numVal('#blVgm'), numVal('#blCargo'), numVal('#blTare'));
+      const box = $<HTMLElement>('#blResult')!;
+      const ok = r.warnings.length === 0;
+      box.innerHTML = statusBadge(ok ? 'valid' : 'invalid', ok ? 'Consistent' : 'Check', r.verdict) +
+        '<div class="vgm-kv-grid">' +
+        kv('VGM', fmt(r.vgmKg, 'kg')) +
+        kv('B/L cargo', fmt(r.blCargoSumKg, 'kg')) +
+        kv('Tare', fmt(r.tareKg, 'kg')) +
+        kv('Implied packing', '<b>' + fmt(r.impliedPackingKg, 'kg') + '</b>') + '</div>' +
+        (r.warnings.length ? '<div class="vgm-alert vgm-warn">' + r.warnings.map(esc).join('<br>') + '</div>' : '');
+    });
+
+    // SOLAS terminal cut-off tracker
+    const termOpts = vgmx.TERMINAL_CUTOFFS.map((t) => `<option value="${esc(t.code)}">${esc(t.name)} (${t.hoursBefore}h)</option>`).join('');
+    appendCard('panel-vgm',
+      '<div class="glass vgm-card">' +
+      '<h3>SOLAS VGM submission cut-off</h3>' +
+      '<p class="muted tiny">Per-terminal VGM cut-off: hours before gate-in / cargo-receipt. Computes the deadline + flags late filings with the penalty.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="coTerm">Terminal</label><select id="coTerm" class="vgm-input">' + termOpts + '</select></div>' +
+      '<div><label for="coBasis">Basis milestone</label><input id="coBasis" class="vgm-input" type="datetime-local" /></div>' +
+      '<div><label for="coFiled">VGM filed at (optional)</label><input id="coFiled" class="vgm-input" type="datetime-local" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="coGo" type="button">Compute deadline</button></div>' +
+      '<div id="coResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#coGo')!.addEventListener('click', () => {
+      const basis = $<HTMLInputElement>('#coBasis')!.value;
+      const filed = $<HTMLInputElement>('#coFiled')!.value || undefined;
+      const r = vgmx.computeCutOff($<HTMLSelectElement>('#coTerm')!.value, basis ? new Date(basis).toISOString() : '', filed ? new Date(filed).toISOString() : undefined);
+      const box = $<HTMLElement>('#coResult')!;
+      if (!r) { box.innerHTML = '<div class="vgm-alert vgm-warn">Pick a terminal + basis milestone.</div>'; return; }
+      const label = r.status === 'on-time' ? 'On time' : r.status === 'late' ? 'Late' : 'Pending';
+      box.innerHTML = statusBadge(r.status === 'on-time' ? 'valid' : r.status === 'late' ? 'invalid' : 'stale', label, r.terminal.name) +
+        '<div class="vgm-kv-grid">' +
+        kv('Basis', esc(r.basisAt.replace('T', ' ').slice(0, 16))) +
+        kv('Deadline', '<b>' + esc(r.deadlineAt.replace('T', ' ').slice(0, 16)) + '</b>') +
+        kv('Filed', r.filedAt ? esc(r.filedAt.replace('T', ' ').slice(0, 16)) : '—') +
+        kv('Penalty', '$' + r.penaltyUsd) + '</div>';
+    });
+  }
+
+  // ---- Route tab extras ----
+  function buildRouteTools(): void {
+    // ECA / SECA checker (reuses route From/To)
+    appendCard('panel-route',
+      '<div class="glass vgm-card">' +
+      '<h3>ECA / SECA zone checker</h3>' +
+      '<p class="muted tiny">MARPOL Annex VI: which SOx emission control areas does the current route cross? Inside an ECA the sulphur cap is 0.10%.</p>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="ecaGo" type="button">Check route</button></div>' +
+      '<div id="ecaResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#ecaGo')!.addEventListener('click', () => {
+      const from = MAJOR_PORTS.find((p) => p.code === srFromEl.value.toUpperCase());
+      const to = MAJOR_PORTS.find((p) => p.code === srToEl.value.toUpperCase());
+      const box = $<HTMLElement>('#ecaResult')!;
+      if (!from || !to) { box.innerHTML = '<div class="vgm-alert vgm-warn">Select both ports above.</div>'; return; }
+      const r = routex.ecaAlongRoute({ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng });
+      box.innerHTML = statusBadge(r.enters ? 'invalid' : 'valid', r.enters ? 'Enters ECA' : 'Global cap only', r.note) +
+        '<div class="vgm-kv-grid">' +
+        kv('Zones', r.zones.length ? esc(r.zones.map((z) => z.label).join('; ')) : 'none') +
+        kv('Sulphur limit', '<b>' + r.sulphurLimitPct + '%</b>') + '</div>';
+    });
+
+    // Piracy HRA overlay
+    appendCard('panel-route',
+      '<div class="glass vgm-card">' +
+      '<h3>Piracy high-risk-area overlay</h3>' +
+      '<p class="muted tiny">MSCHOA / UKMTO HRA boundaries (Gulf of Aden, western Indian Ocean, Gulf of Guinea, Singapore Strait). For BMP5 routing flagging.</p>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="pirGo" type="button">Check route</button></div>' +
+      '<div id="pirResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#pirGo')!.addEventListener('click', () => {
+      const from = MAJOR_PORTS.find((p) => p.code === srFromEl.value.toUpperCase());
+      const to = MAJOR_PORTS.find((p) => p.code === srToEl.value.toUpperCase());
+      const box = $<HTMLElement>('#pirResult')!;
+      if (!from || !to) { box.innerHTML = '<div class="vgm-alert vgm-warn">Select both ports above.</div>'; return; }
+      const r = routex.piracyAlongRoute({ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng });
+      const kind = r.maxLevel === 'high' ? 'invalid' : r.maxLevel === 'elevated' ? 'stale' : 'valid';
+      box.innerHTML = statusBadge(kind, r.crosses ? `${r.maxLevel} risk` : 'No HRA', r.zones.length ? r.zones.map((z) => z.label).join('; ') : 'route does not cross a published HRA') +
+        (r.zones.length ? '<div class="tiny muted" style="margin-top:8px">' + r.zones.map((z) => esc(z.label + ': ' + z.guidance)).join('<br>') + '</div>' : '');
+    });
+
+    // Bunker consumption estimator
+    appendCard('panel-route',
+      '<div class="glass vgm-card">' +
+      '<h3>Bunker consumption estimator</h3>' +
+      '<p class="muted tiny">Speed-cube law: F(v)=F_base×(v/v_design)³. Splits VLSFO (0.50%) vs ULSFO (0.10%) by the ECA share of the voyage.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="bkNm">Distance (NM)</label><input id="bkNm" class="vgm-input" type="number" placeholder="10000" /></div>' +
+      '<div><label for="bkSp">Speed (kn)</label><input id="bkSp" class="vgm-input" type="number" placeholder="18" /></div>' +
+      '<div><label for="bkBase">Base daily burn (t/day)</label><input id="bkBase" class="vgm-input" type="number" placeholder="60" /></div>' +
+      '<div><label for="bkDes">Design speed (kn)</label><input id="bkDes" class="vgm-input" type="number" placeholder="22" /></div>' +
+      '<div><label for="bkEca">ECA share (0–1)</label><input id="bkEca" class="vgm-input" type="number" step="0.05" placeholder="0.2" /></div>' +
+      '<div><label for="bkVlsfo">VLSFO ($/t)</label><input id="bkVlsfo" class="vgm-input" type="number" placeholder="600" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="bkGo" type="button">Estimate</button></div>' +
+      '<div id="bkResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#bkGo')!.addEventListener('click', () => {
+      const r = routex.bunkerConsumption({
+        distanceNm: numVal('#bkNm'), speedKn: numVal('#bkSp'), baseDailyT: numVal('#bkBase'),
+        designSpeedKn: numVal('#bkDes'), ecaShare: numVal('#bkEca'),
+        vlsfoUsdPerT: numVal('#bkVlsfo') || undefined,
+      });
+      const box = $<HTMLElement>('#bkResult')!;
+      box.innerHTML = '<div class="vgm-kv-grid">' +
+        kv('Transit', r.days + ' d') +
+        kv('Daily burn', r.dailyT + ' t/day') +
+        kv('Total bunker', r.totalT + ' t') +
+        kv('ECA share', r.ecaT + ' t ULSFO') +
+        kv('Non-ECA', r.nonEcaT + ' t VLSFO') +
+        kv('Cost', '<b>$' + r.costUsd.toLocaleString('en-US') + '</b>') + '</div>' +
+        '<div class="tiny muted">' + esc(r.method) + '</div>';
+    });
+
+    // Canal fees
+    appendCard('panel-route',
+      '<div class="glass vgm-card">' +
+      '<h3>Suez &amp; Panama transit fees</h3>' +
+      '<p class="muted tiny">Official SCA / ACP tariff order-of-magnitude (2024, indicative). Suez ballast gets a 15% rebate. Confirm against the current circular before quoting.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="cfCanal">Canal</label><select id="cfCanal" class="vgm-input"><option value="suez">Suez (SCA)</option><option value="panama">Panama (ACP)</option></select></div>' +
+      '<div><label for="cfNt">Net tonnage</label><input id="cfNt" class="vgm-input" type="number" placeholder="50000" /></div>' +
+      '<div><label for="cfLaden">Condition</label><select id="cfLaden" class="vgm-input"><option value="1">Laden</option><option value="0">Ballast</option></select></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="cfGo" type="button">Compute</button></div>' +
+      '<div id="cfResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#cfGo')!.addEventListener('click', () => {
+      const r = routex.canalFee({ canal: $<HTMLSelectElement>('#cfCanal')!.value as 'suez' | 'panama', netTonnage: numVal('#cfNt'), laden: $<HTMLSelectElement>('#cfLaden')!.value === '1' });
+      const box = $<HTMLElement>('#cfResult')!;
+      box.innerHTML = '<div class="vgm-kv-grid">' +
+        kv('Canal', esc(r.canal.label)) +
+        kv('Gross', '$' + r.grossUsd.toLocaleString('en-US')) +
+        kv('Ballast rebate', '$' + r.discountUsd.toLocaleString('en-US')) +
+        kv('Total', '<b>$' + r.totalUsd.toLocaleString('en-US') + '</b>') + '</div>' +
+        '<div class="tiny muted">' + esc(r.canal.source) + '</div>';
+    });
+
+    // Laytime & demurrage
+    appendCard('panel-route',
+      '<div class="glass vgm-card">' +
+      '<h3>Laytime &amp; demurrage</h3>' +
+      '<p class="muted tiny">Counted laytime = NOR → used minus excluded hours (SHEX/holidays/weather). Demurrage accrues beyond the allowance; despatch = ½ rate on saved time.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="ltNor">NOR (datetime)</label><input id="ltNor" class="vgm-input" type="datetime-local" /></div>' +
+      '<div><label for="ltUsed">Used (datetime)</label><input id="ltUsed" class="vgm-input" type="datetime-local" /></div>' +
+      '<div><label for="ltDays">Laytime (days)</label><input id="ltDays" class="vgm-input" type="number" placeholder="5" /></div>' +
+      '<div><label for="ltRate">Demurrage ($/day)</label><input id="ltRate" class="vgm-input" type="number" placeholder="10000" /></div>' +
+      '<div><label for="ltClause">Clause</label><select id="ltClause" class="vgm-input"><option value="all-purpose">All purpose</option><option value="shex">SHEX</option><option value="shex-eve">SHEX eve</option><option value="weather">Weather</option><option value="wwd">WWD</option></select></div>' +
+      '<div><label for="ltWx">Weather hours</label><input id="ltWx" class="vgm-input" type="number" placeholder="0" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="ltGo" type="button">Compute</button></div>' +
+      '<div id="ltResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#ltGo')!.addEventListener('click', () => {
+      const nor = $<HTMLInputElement>('#ltNor')!.value;
+      const used = $<HTMLInputElement>('#ltUsed')!.value;
+      const r = routex.laytimeCalc({
+        norISO: nor ? new Date(nor).toISOString() : '',
+        usedISO: used ? new Date(used).toISOString() : '',
+        laytimeDays: numVal('#ltDays'), demurragePerDay: numVal('#ltRate'),
+        clause: $<HTMLSelectElement>('#ltClause')!.value as routex.LaytimeClause,
+        weatherHours: numVal('#ltWx') || undefined,
+      });
+      const box = $<HTMLElement>('#ltResult')!;
+      if (!r) { box.innerHTML = '<div class="vgm-alert vgm-warn">Enter NOR + used datetimes (used after NOR).</div>'; return; }
+      const over = r.excessHours > 0;
+      box.innerHTML = statusBadge(over ? 'invalid' : 'valid', over ? 'Demurrage due' : 'Within laytime', r.clause) +
+        '<div class="vgm-kv-grid">' +
+        kv('Elapsed', r.elapsedHours + ' h') +
+        kv('Counted', r.countedHours + ' h') +
+        kv('Laytime', r.laytimeHours + ' h') +
+        kv('Excess', r.excessHours + ' h') +
+        kv('Demurrage', '<b>$' + r.demurrageUsd.toLocaleString('en-US') + '</b>') +
+        kv('Despatch', '$' + r.despatchUsd.toLocaleString('en-US')) + '</div>';
+    });
+
+    // CII rating
+    appendCard('panel-route',
+      '<div class="glass vgm-card">' +
+      '<h3>CII rating impact (IMO MEPC.328)</h3>' +
+      '<p class="muted tiny">Attained CII vs the required reference line → A–E rating. D/E require a SEEMP Part III corrective plan.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="ciAtt">Attained CII (gCO₂/DWT·nm)</label><input id="ciAtt" class="vgm-input" type="number" step="0.01" placeholder="4.2" /></div>' +
+      '<div><label for="ciReq">Required CII</label><input id="ciReq" class="vgm-input" type="number" step="0.01" placeholder="5.0" /></div>' +
+      '<div><label for="ciYr">Year</label><input id="ciYr" class="vgm-input" type="number" placeholder="2026" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="ciGo" type="button">Rate</button></div>' +
+      '<div id="ciResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#ciGo')!.addEventListener('click', () => {
+      const r = routex.ciiRating({ attained: numVal('#ciAtt'), required: numVal('#ciReq'), year: numVal('#ciYr') || 2024 });
+      const box = $<HTMLElement>('#ciResult')!;
+      box.innerHTML = statusBadge(r.correctiveAction ? 'invalid' : 'valid', 'Rating ' + r.rating, r.note) +
+        '<div class="vgm-kv-grid">' +
+        kv('Attained', String(r.attained)) +
+        kv('Required', String(r.required)) +
+        kv('Margin', r.marginPct + '%') +
+        kv('YoY reduction', r.yoyReductionPct + '%') +
+        kv('Corrective action', r.correctiveAction ? 'Required (SEEMP III)' : 'Not required') + '</div>';
+    });
+
+    // EU ETS
+    appendCard('panel-route',
+      '<div class="glass vgm-card">' +
+      '<h3>EU ETS shipping emissions cost</h3>' +
+      '<p class="muted tiny">EU Directive 2023/959: large ships calling at EU ports surrender allowances. Phase-in 40% (2024) → 70% (2025) → 100% (2026+). Intra-EU = 100% in scope; extra-EU = 50%.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="euCo2">CO₂ (tonnes)</label><input id="euCo2" class="vgm-input" type="number" placeholder="1000" /></div>' +
+      '<div><label for="euScope">In-scope share (0–1)</label><input id="euScope" class="vgm-input" type="number" step="0.1" placeholder="1" /></div>' +
+      '<div><label for="euYr">Year</label><input id="euYr" class="vgm-input" type="number" placeholder="2026" /></div>' +
+      '<div><label for="euEua">EUA price (€/t)</label><input id="euEua" class="vgm-input" type="number" placeholder="75" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="euGo" type="button">Compute cost</button></div>' +
+      '<div id="euResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#euGo')!.addEventListener('click', () => {
+      const r = routex.euEtsCost({ co2T: numVal('#euCo2'), scopeShare: numVal('#euScope'), year: numVal('#euYr') || 2024, euaEurPerT: numVal('#euEua') || undefined });
+      const box = $<HTMLElement>('#euResult')!;
+      box.innerHTML = '<div class="vgm-kv-grid">' +
+        kv('Phase-in', r.phaseInPct + '%') +
+        kv('In scope', r.inScopeT + ' t') +
+        kv('Payable', r.payableT + ' t CO₂') +
+        kv('Cost', '<b>€' + r.costEur.toLocaleString('en-US') + ' · $' + r.costUsd.toLocaleString('en-US') + '</b>') + '</div>' +
+        '<div class="tiny muted">' + esc(r.note) + '</div>';
+    });
+
+    // AIS ETA refinement
+    appendCard('panel-route',
+      '<div class="glass vgm-card">' +
+      '<h3>ETA refinement (free AIS snapshot)</h3>' +
+      '<p class="muted tiny">From a last-known AIS position + speed over ground, recompute remaining distance + ETA to the destination port.</p>' +
+      '<div class="vgm-calc-grid">' +
+      '<div><label for="aiLat">AIS lat</label><input id="aiLat" class="vgm-input" type="number" step="0.01" placeholder="35" /></div>' +
+      '<div><label for="aiLng">AIS lng</label><input id="aiLng" class="vgm-input" type="number" step="0.01" placeholder="-20" /></div>' +
+      '<div><label for="aiDest">Destination</label><input id="aiDest" class="vgm-input mono" list="portList" placeholder="USNYC" /></div>' +
+      '<div><label for="aiSog">SOG (kn)</label><input id="aiSog" class="vgm-input" type="number" placeholder="18" /></div>' +
+      '<div><label for="aiAt">Position at</label><input id="aiAt" class="vgm-input" type="datetime-local" /></div>' +
+      '</div>' +
+      '<div class="vgm-row"><button class="btn btn-primary" id="aiGo" type="button">Refine ETA</button></div>' +
+      '<div id="aiResult" class="vgm-result" aria-live="polite"></div>' +
+      '</div>');
+    $<HTMLButtonElement>('#aiGo')!.addEventListener('click', () => {
+      const dest = MAJOR_PORTS.find((p) => p.code === $<HTMLInputElement>('#aiDest')!.value.toUpperCase());
+      const at = $<HTMLInputElement>('#aiAt')!.value;
+      const box = $<HTMLElement>('#aiResult')!;
+      if (!dest) { box.innerHTML = '<div class="vgm-alert vgm-warn">Pick a destination from the list.</div>'; return; }
+      const r = routex.aisEta({ lat: numVal('#aiLat'), lng: numVal('#aiLng'), destLat: dest.lat, destLng: dest.lng, sogKn: numVal('#aiSog'), atISO: at ? new Date(at).toISOString() : '' });
+      if (!r) { box.innerHTML = '<div class="vgm-alert vgm-warn">Need a position + a positive SOG + a valid timestamp.</div>'; return; }
+      box.innerHTML = '<div class="vgm-kv-grid">' +
+        kv('Remaining', r.remainingKm + ' km · ' + r.remainingNm + ' NM') +
+        kv('ETA', r.etaHours + ' h') +
+        kv('Arrival', '<b>' + esc(r.etaISO.replace('T', ' ').slice(0, 16)) + '</b>') + '</div>' +
+        '<div class="tiny muted">' + esc(r.note) + '</div>';
+    });
   }
 
   function drawRecent(root2: HTMLElement): void {
