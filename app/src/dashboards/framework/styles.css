@@ -740,3 +740,37 @@ select.vgm-input { cursor: pointer; }
 .tools-card .tools-id { font-size: 0.72rem; color: var(--dash-muted, #6b7f9e); letter-spacing: .08em; text-transform: uppercase; }
 @media (max-width: 640px) { .tools-grid { grid-template-columns: 1fr; } }
 
+/* ---- v2.9 Trade Tools: tile-button nav + active panel + autocomplete ---- */
+.tools-tiles { margin: 14px 0 6px; }
+.tools-tiles .tile { text-align: left; cursor: pointer; min-height: 132px; }
+.tools-tiles .tile .tile-icon { font-size: 1.5rem; }
+.tools-tiles .tile .tile-title { font-size: 0.92rem; }
+.tools-tiles .tile .tile-blurb { font-size: 0.78rem; }
+.tools-tiles .tile.active {
+  border-color: var(--dash-primary, #2563eb);
+  box-shadow: 0 0 0 2px var(--dash-primary, #2563eb), var(--dash-glass-shadow);
+}
+.tools-tiles .tile.active .status-hint { color: var(--dash-primary, #2563eb); }
+.tools-tiles .tile.active::before { opacity: 1; }
+
+.tools-active-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 14px; margin: 6px 0 12px; font-size: 0.85rem;
+  border: 1px dashed var(--dash-glass-border); border-radius: var(--dash-radius-sm);
+}
+.tools-active-bar #toolsActiveName { font-weight: 700; color: var(--dash-strong); }
+.tools-active-bar .tools-hint { color: var(--dash-muted); }
+
+.tools-panel { display: block; }
+.tools-panel .tools-card[hidden] { display: none; }
+.tools-panel .tools-card { animation: toolsFade .18s ease-out; }
+@keyframes toolsFade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* autocomplete fields sit cleanly inside the calc-grid cells */
+.vgm-calc-grid .vgm-ac-field { min-width: 0; }
+.vgm-calc-grid .vgm-ac-input { padding: 6px 8px; border: 1px solid var(--dash-glass-border);
+  border-radius: var(--dash-radius-sm); background: var(--dash-glass-2); font-size: 0.88rem; }
+[data-theme='dark'] .vgm-calc-grid .vgm-ac-input { background: rgba(255,255,255,0.04); }
+.vgm-calc-grid .vgm-ac-input:focus { outline: 2px solid var(--dash-primary, #2563eb); outline-offset: 0; }
+@media (max-width: 640px) { .tools-tiles .tile { min-height: 0; } }
+

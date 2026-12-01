@@ -1,9 +1,14 @@
 // Trade Tools — the ten standalone business tools (v2.8 roadmap §B), hosted as
-// a single #/tools route inside the dashboards shell. Each tool is a compact
-// calculator card built on the pure @boxlens/core `trade` module. Pure DOM,
-// no fetch — everything runs offline.
+// a single #/tools route inside the dashboards shell. A tile-button gallery
+// (one button per tool) drives an active-panel UX: click a tile to open that
+// tool. Each tool is a compact calculator built on the pure @boxlens/core
+// `trade` module. Key free-text fields (Shipper, country, port, currency,
+// Incoterms, carrier, HS code) use the shared searchable autocomplete.
+// Pure DOM, no fetch — everything runs offline.
 import { trade } from '@boxlens/core';
 import { el } from './framework/components';
+import { autocompleteField, type AutocompleteItem } from './framework/autocomplete';
+import { COUNTRY_ITEMS, PORT_ITEMS } from '../vgm/ports';
 
 function esc(s: unknown): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -27,18 +32,82 @@ function badge(cls: string, label: string): string {
   return `<span class="dc-badge dc-${cls}"><span class="dot"></span>${esc(label)}</span>`;
 }
 
-interface ToolDef { id: string; icon: string; title: string; badge: string; }
+// ---- autocomplete datasets (all offline, public reference data) ----
+/** Common trade currencies (ISO 4217) — value is the 3-letter code. */
+const CURRENCY_PAIRS: ReadonlyArray<readonly [string, string]> = Object.freeze([
+  ['USD', 'US Dollar'], ['EUR', 'Euro'], ['GBP', 'Pound Sterling'], ['CNY', 'Chinese Yuan (RMB)'],
+  ['JPY', 'Japanese Yen'], ['AED', 'UAE Dirham'], ['SGD', 'Singapore Dollar'], ['HKD', 'Hong Kong Dollar'],
+  ['AUD', 'Australian Dollar'], ['CAD', 'Canadian Dollar'], ['INR', 'Indian Rupee'], ['CHF', 'Swiss Franc'],
+  ['KRW', 'South Korean Won'], ['BRL', 'Brazilian Real'], ['MXN', 'Mexican Peso'], ['ZAR', 'South African Rand'],
+  ['SEK', 'Swedish Krona'], ['NOK', 'Norwegian Krone'], ['DKK', 'Danish Krone'], ['TRY', 'Turkish Lira'],
+  ['SAR', 'Saudi Riyal'], ['RUB', 'Russian Rouble'], ['PLN', 'Polish Zloty'], ['NZD', 'New Zealand Dollar'],
+  ['TWD', 'Taiwan Dollar'], ['THB', 'Thai Baht'], ['MYR', 'Malaysian Ringgit'], ['IDR', 'Indonesian Rupiah'],
+  ['PHP', 'Philippine Peso'], ['VND', 'Vietnamese Dong'], ['EGP', 'Egyptian Pound'], ['NGN', 'Nigerian Naira'],
+  ['KES', 'Kenyan Shilling'], ['CLP', 'Chilean Peso'], ['ARS', 'Argentine Peso'], ['ILS', 'Israeli Shekel'],
+]);
+const CURRENCY_ITEMS: readonly AutocompleteItem[] = Object.freeze(
+  CURRENCY_PAIRS.map(([v, l]) => ({ value: v, label: `${v} — ${l}` })),
+);
+/** Major shipping lines + global forwarders/3PLs — value is the company name. */
+const SHIPPER_ITEMS: readonly AutocompleteItem[] = Object.freeze(
+  [
+    'Maersk', 'MSC (Mediterranean Shipping Company)', 'CMA CGM', 'Hapag-Lloyd', 'ONE (Ocean Network Express)',
+    'COSCO Shipping', 'Evergreen Marine', 'ZIM Integrated Shipping', 'OOCL', 'Yang Ming Marine Transport',
+    'HMM', 'Pacific International Lines (PIL)', 'DHL Global Forwarding', 'Kuehne+Nagel', 'DB Schenker',
+    'Expeditors International', 'Sinotrans', 'DSV', 'Geodis', 'Bolloré Logistics', 'Nippon Express',
+    'Kintetsu World Express', 'Agility Logistics', 'CEVA Logistics', 'Hitachi Transport System',
+  ].map((n) => ({ value: n, label: n })),
+);
+/** Carrier names (carries a B/L) — for the Documents "Carrier" field. */
+const CARRIER_ITEMS: readonly AutocompleteItem[] = Object.freeze(
+  trade.CARRIER_FREE_TIME.map((c) => ({ value: c.carrier, label: c.carrier })),
+);
+/** Incoterms 2020 — value is the 3-letter code. */
+const INCOTERM_ITEMS: readonly AutocompleteItem[] = Object.freeze(
+  trade.INCOTERMS_2020.map((t) => ({ value: t.code, label: `${t.code} — ${t.name}` })),
+);
+/** Curated HS-6 codes — value is the 6-digit code. */
+const HS_ITEMS: readonly AutocompleteItem[] = Object.freeze(
+  trade.HS_DB.map((h) => ({ value: h.hs6, label: `${h.hs6} — ${h.description}` })),
+);
+
+/** Build a labelled autocomplete field whose inner <input> carries the given id,
+ *  so the existing `$('#id').value` reads keep working. Returns the field node. */
+function acField(opts: {
+  id: string; label: string; placeholder: string;
+  items: readonly AutocompleteItem[]; value?: string;
+}): HTMLElement {
+  const field = autocompleteField({
+    label: opts.label, placeholder: opts.placeholder, value: opts.value ?? '',
+    items: opts.items, onChange: () => { /* value read live via input.id */ },
+  });
+  const input = field.querySelector<HTMLInputElement>('.vgm-ac-input');
+  if (input) input.id = opts.id;
+  return field;
+}
+/** Replace a `<div id="ac-slot-…">` placeholder (already in the DOM) with a real
+ *  autocomplete field. Scoped to `root` so multiple routes never clash. */
+function injectAc(root: HTMLElement, slotId: string, opts: {
+  id: string; label: string; placeholder: string;
+  items: readonly AutocompleteItem[]; value?: string;
+}): void {
+  const slot = root.querySelector<HTMLElement>(`#${slotId}`);
+  if (!slot) return;
+  slot.replaceWith(acField(opts));
+}
+
+interface ToolDef { id: string; icon: string; title: string; blurb: string; badge: string; }
 const TOOLS: ToolDef[] = [
-  { id: 'docs', icon: '📄', title: 'Shipping Documents Generator', badge: 'OFFLINE' },
-  { id: 'hs', icon: '🔢', title: 'HS Code + Tariff Lookup', badge: 'OFFLINE' },
-  { id: 'incoterms', icon: '⚖️', title: 'Incoterms 2020 Risk Matrix', badge: 'OFFLINE' },
-  { id: 'demurrage', icon: '⏱', title: 'Demurrage & Detention Calculator', badge: 'OFFLINE' },
-  { id: 'claims', icon: '⚖️', title: 'Cargo Claims Limit Calculator', badge: 'OFFLINE' },
-  { id: 'tracking', icon: '🛰', title: 'Carrier Tracking Aggregator', badge: 'LINKS' },
-  { id: 'baf', icon: '⛽', title: 'Bunker + BAF Calculator', badge: 'OFFLINE' },
-  { id: 'dg', icon: '☣️', title: 'Cargo Compatibility Checker (DG)', badge: 'OFFLINE' },
-  { id: 'pallet', icon: '📦', title: 'Pallet & Packaging Wizard', badge: 'OFFLINE' },
-  { id: 'lc', icon: '📋', title: 'Letter of Credit Document Checker', badge: 'OFFLINE' },
+  { id: 'docs', icon: '📄', title: 'Shipping Documents Generator', badge: 'OFFLINE', blurb: 'Commercial Invoice, Packing List, B/L, SLI, Certificate of Origin → PDF.' },
+  { id: 'hs', icon: '🔢', title: 'HS Code + Tariff Lookup', badge: 'OFFLINE', blurb: 'HS-6 commodity search + indicative MFN duties for US/EU/CN/JP.' },
+  { id: 'incoterms', icon: '⚖️', title: 'Incoterms 2020 Risk Matrix', badge: 'OFFLINE', blurb: 'Risk/cost transfer, carriage, insurance, clearance — all 11 terms.' },
+  { id: 'demurrage', icon: '⏱', title: 'Demurrage & Detention', badge: 'OFFLINE', blurb: 'Free time + per-day charges for 8 carriers, 20/40 ft.' },
+  { id: 'claims', icon: '⚖️', title: 'Cargo Claims Limit', badge: 'OFFLINE', blurb: 'Hague-Visby / Hamburg / Rotterdam SDR limits → USD.' },
+  { id: 'tracking', icon: '🛰', title: 'Carrier Tracking Aggregator', badge: 'LINKS', blurb: 'One number → every carrier’s official tracking page.' },
+  { id: 'baf', icon: '⛽', title: 'Bunker + BAF Calculator', badge: 'OFFLINE', blurb: 'Fuel cost + trade-formula Bunker Adjustment Factor per TEU.' },
+  { id: 'dg', icon: '☣️', title: 'DG Compatibility Checker', badge: 'OFFLINE', blurb: 'IMDG class-vs-class segregation (codes 1–4).' },
+  { id: 'pallet', icon: '📦', title: 'Pallet & Packaging Wizard', badge: 'OFFLINE', blurb: 'Boxes-per-layer, layers, total cartons + layout grid.' },
+  { id: 'lc', icon: '📋', title: 'Letter of Credit Checker', badge: 'OFFLINE', blurb: 'UCP 600 presentation check with discrepancy tests.' },
 ];
 
 export function renderTools(root: HTMLElement): void {
@@ -48,50 +117,87 @@ export function renderTools(root: HTMLElement): void {
   const head = el('div', { class: 'glass vgm-head' });
   head.innerHTML =
     '<div class="vgm-head-row"><div><h1>Trade Tools</h1>' +
-    '<p class="muted">Ten standalone shipping &amp; trade tools — documents, tariffs, Incoterms, demurrage, claims, ' +
-    'carrier tracking, bunker/BAF, dangerous-goods segregation, packaging and L/C checking. All offline, all free.</p></div>' +
+    '<p class="muted">Ten standalone shipping &amp; trade tools. Pick a tile below to open a tool — ' +
+    'key fields (shipper, country, port, currency, Incoterms, carrier, HS code) autocomplete as you type. All offline, all free.</p></div>' +
     '<span class="dc-badge dc-live"><span class="dot"></span>OFFLINE · client-side</span></div>';
   root.appendChild(head);
 
-  // ---- Filter chips ----
-  const filter = el('div', { class: 'tools-filter' });
-  filter.innerHTML = '<span class="tiny muted">Jump to:</span> ' +
-    TOOLS.map((t) => `<button type="button" class="chip" data-jump="${t.id}">${t.icon} ${esc(t.title)}</button>`).join(' ');
-  root.appendChild(filter);
-  for (const c of filter.querySelectorAll<HTMLButtonElement>('.chip')) {
-    c.addEventListener('click', () => {
-      const card = root.querySelector<HTMLElement>(`#tool-${c.dataset.jump}`);
-      card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  }
-
-  // ---- Grid ----
-  const grid = el('div', { class: 'tools-grid' });
+  // ---- Tile-button grid (the ten tools as buttons) ----
+  const tiles = el('div', { class: 'tile-grid tools-tiles', role: 'list' });
   for (const t of TOOLS) {
-    const card = el('div', { class: 'glass vgm-card tools-card', id: `tool-${t.id}` });
+    const tile = el('button', {
+      type: 'button',
+      class: 'tile',
+      'data-tool': t.id,
+      'aria-label': `Open ${t.title}`,
+      role: 'listitem',
+    });
+    tile.innerHTML =
+      `<div class="tile-icon">${t.icon}</div>` +
+      `<div class="tile-body"><div class="tile-title">${esc(t.title)}</div>` +
+      `<div class="tile-blurb muted small">${esc(t.blurb)}</div></div>` +
+      `<div class="tile-foot"><span class="dc-badge dc-live"><span class="dot"></span>${esc(t.badge)}</span>` +
+      `<span class="status-hint">Open →</span></div>`;
+    tile.addEventListener('click', () => selectTool(t.id));
+    tiles.appendChild(tile);
+  }
+  root.appendChild(tiles);
+
+  // ---- Active-tool breadcrumb ----
+  const bar = el('div', { class: 'tools-active-bar glass' });
+  bar.innerHTML =
+    '<span class="tiny muted">Showing:</span> ' +
+    '<span id="toolsActiveName" class="mono"></span>' +
+    '<span class="tools-hint tiny">— pick another tile above to switch tools</span>';
+  root.appendChild(bar);
+
+  // ---- Panel: every tool card rendered; only the active one is shown ----
+  const panel = el('div', { class: 'tools-panel', id: 'toolsPanel' });
+  for (const t of TOOLS) {
+    const card = el('article', { class: 'glass vgm-card tools-card', id: `tool-${t.id}`, hidden: '' });
     card.innerHTML =
       `<div class="tools-head"><span style="font-size:1.4rem">${t.icon}</span>` +
       `<div><h3>${esc(t.title)}</h3><div class="tools-id">${esc(t.id)}</div></div>` +
       badge('live', t.badge) + '</div>' +
       `<div id="body-${t.id}"></div>`;
-    grid.appendChild(card);
+    panel.appendChild(card);
   }
-  root.appendChild(grid);
+  root.appendChild(panel);
 
-  // ---- Wire each tool ----
-  wireDocs();
-  wireHs();
-  wireIncoterms();
-  wireDemurrage();
-  wireClaims();
-  wireTracking();
-  wireBaf();
-  wireDg();
-  wirePallet();
-  wireLc();
+  // ---- Wire each tool (cards are in the DOM; hidden ones still wire fine) ----
+  wireDocs(root);
+  wireHs(root);
+  wireIncoterms(root);
+  wireDemurrage(root);
+  wireClaims(root);
+  wireTracking(root);
+  wireBaf(root);
+  wireDg(root);
+  wirePallet(root);
+  wireLc(root);
+
+  // ---- Default to the first tool ----
+  selectTool(TOOLS[0]!.id);
+
+  // ---- Show one tool at a time + highlight its tile ----
+  function selectTool(id: string): void {
+    for (const card of root.querySelectorAll<HTMLElement>('.tools-card')) {
+      card.hidden = card.id !== `tool-${id}`;
+    }
+    for (const tile of root.querySelectorAll<HTMLButtonElement>('.tools-tiles .tile')) {
+      const on = tile.dataset.tool === id;
+      tile.classList.toggle('active', on);
+      tile.setAttribute('aria-current', on ? 'true' : 'false');
+    }
+    const name = root.querySelector<HTMLElement>('#toolsActiveName');
+    if (name) name.textContent = TOOLS.find((t) => t.id === id)?.title ?? id;
+    // Bring the just-shown card into view (jsdom / SSR have no scrollIntoView).
+    const card = root.querySelector<HTMLElement>(`#tool-${id}`);
+    if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' });
+  }
 }
 
-// shared scoped query helper
+// shared scoped query helper (root is the tools mount point; falls back to document)
 function $<T extends HTMLElement>(sel: string): T | null {
   return document.querySelector<T>(sel);
 }
@@ -101,7 +207,7 @@ function numVal(sel: string): number {
 }
 
 // ---- 1. Shipping documents generator ----
-function wireDocs(): void {
+function wireDocs(root: HTMLElement): void {
   const body = $<HTMLElement>('#body-docs')!;
   const docOpts = [
     ['commercial-invoice', 'Commercial Invoice'],
@@ -115,28 +221,40 @@ function wireDocs(): void {
     '<div><label for="docType">Document</label><select id="docType" class="vgm-input">' + docOpts + '</select></div>' +
     '<div><label for="docNo">Doc no.</label><input id="docNo" class="vgm-input" placeholder="INV-2026-001" /></div>' +
     '<div><label for="docDate">Date</label><input id="docDate" class="vgm-input" type="date" /></div>' +
-    '<div><label for="docShip">Shipper</label><input id="docShip" class="vgm-input" placeholder="ACME Logistics" /></div>' +
-    '<div><label for="docShipC">Shipper country</label><input id="docShipC" class="vgm-input" placeholder="US" /></div>' +
-    '<div><label for="docCons">Consignee</label><input id="docCons" class="vgm-input" placeholder="Globex GmbH" /></div>' +
-    '<div><label for="docConsC">Consignee country</label><input id="docConsC" class="vgm-input" placeholder="DE" /></div>' +
+    '<div id="ac-slot-docShip"></div>' +
+    '<div id="ac-slot-docShipC"></div>' +
+    '<div id="ac-slot-docCons"></div>' +
+    '<div id="ac-slot-docConsC"></div>' +
+    '<div id="ac-slot-docCarrier"></div>' +
     '<div><label for="docBl">B/L no.</label><input id="docBl" class="vgm-input" placeholder="BL-2026-001" /></div>' +
-    '<div><label for="docPol">Port of loading</label><input id="docPol" class="vgm-input" placeholder="USNYC" /></div>' +
-    '<div><label for="docPod">Port of discharge</label><input id="docPod" class="vgm-input" placeholder="DEHAM" /></div>' +
-    '<div><label for="docInc">Incoterms</label><input id="docInc" class="vgm-input" placeholder="CIF" /></div>' +
-    '<div><label for="docCur">Currency</label><input id="docCur" class="vgm-input" placeholder="USD" /></div>' +
+    '<div id="ac-slot-docPol"></div>' +
+    '<div id="ac-slot-docPod"></div>' +
+    '<div id="ac-slot-docInc"></div>' +
+    '<div id="ac-slot-docCur"></div>' +
     '</div>' +
     '<div class="tiny muted" style="margin:6px 0">Line items: description · HS · origin · qty · unit · unit price · net kg · gross kg</div>' +
     '<div id="docLines"></div>' +
     '<div class="vgm-row"><button class="btn sm" id="docAddLine" type="button">+ Add line</button>' +
     '<button class="btn btn-primary" id="docGo" type="button">Build document</button></div>' +
     '<div id="docResult" class="vgm-result" aria-live="polite"></div>';
+  // Inject autocomplete fields into the placeholder slots.
+  injectAc(root, 'ac-slot-docShip', { id: 'docShip', label: 'Shipper', placeholder: 'ACME Logistics', items: SHIPPER_ITEMS });
+  injectAc(root, 'ac-slot-docShipC', { id: 'docShipC', label: 'Shipper country', placeholder: 'US', items: COUNTRY_ITEMS });
+  injectAc(root, 'ac-slot-docCons', { id: 'docCons', label: 'Consignee', placeholder: 'Globex GmbH', items: SHIPPER_ITEMS });
+  injectAc(root, 'ac-slot-docConsC', { id: 'docConsC', label: 'Consignee country', placeholder: 'DE', items: COUNTRY_ITEMS });
+  injectAc(root, 'ac-slot-docCarrier', { id: 'docCarrier', label: 'Carrier (optional)', placeholder: 'Maersk', items: CARRIER_ITEMS });
+  injectAc(root, 'ac-slot-docPol', { id: 'docPol', label: 'Port of loading', placeholder: 'USNYC', items: PORT_ITEMS });
+  injectAc(root, 'ac-slot-docPod', { id: 'docPod', label: 'Port of discharge', placeholder: 'DEHAM', items: PORT_ITEMS });
+  injectAc(root, 'ac-slot-docInc', { id: 'docInc', label: 'Incoterms', placeholder: 'CIF', items: INCOTERM_ITEMS });
+  injectAc(root, 'ac-slot-docCur', { id: 'docCur', label: 'Currency', placeholder: 'USD', items: CURRENCY_ITEMS, value: 'USD' });
+
   const addLine = (desc = '', hs = '', org = '', qty = '', unit = 'PCS', price = '', net = '', gross = ''): void => {
     const wrap = $<HTMLElement>('#docLines')!;
     const row = el('div', { class: 'vgm-line-row', style: 'flex-wrap:wrap' });
     row.innerHTML =
       '<input class="vgm-input dl-desc" style="flex:2 1 180px" placeholder="Description" value="' + escAttr(desc) + '" />' +
-      '<input class="vgm-input dl-hs mono" style="flex:1 1 90px" placeholder="HS" value="' + escAttr(hs) + '" />' +
-      '<input class="vgm-input dl-org mono" style="flex:1 1 70px" placeholder="Origin" value="' + escAttr(org) + '" />' +
+      '<input class="vgm-input dl-hs mono" style="flex:1 1 90px" placeholder="HS" value="' + escAttr(hs) + '" list="hsDatalist" />' +
+      '<input class="vgm-input dl-org mono" style="flex:1 1 70px" placeholder="Origin" value="' + escAttr(org) + '" list="countryDatalist" />' +
       '<input class="vgm-input dl-qty" type="number" style="flex:1 1 70px" placeholder="Qty" value="' + escAttr(qty) + '" />' +
       '<input class="vgm-input dl-unit" style="flex:1 1 70px" placeholder="Unit" value="' + escAttr(unit) + '" />' +
       '<input class="vgm-input dl-price" type="number" style="flex:1 1 90px" placeholder="Unit price" value="' + escAttr(price) + '" />' +
@@ -146,6 +264,18 @@ function wireDocs(): void {
     row.querySelector<HTMLButtonElement>('.dl-del')!.addEventListener('click', () => row.remove());
     wrap.appendChild(row);
   };
+  // Lightweight native <datalist> autocomplete for the per-line HS + origin
+  // (the rich combobox is reserved for the main form fields above).
+  if (!document.getElementById('hsDatalist')) {
+    const dl = el('datalist', { id: 'hsDatalist' });
+    dl.innerHTML = HS_ITEMS.map((h) => `<option value="${escAttr(h.value)}">${esc(h.label)}</option>`).join('');
+    document.body.appendChild(dl);
+  }
+  if (!document.getElementById('countryDatalist')) {
+    const dl = el('datalist', { id: 'countryDatalist' });
+    dl.innerHTML = COUNTRY_ITEMS.map((c) => `<option value="${escAttr(c.value)}">${esc(c.label)}</option>`).join('');
+    document.body.appendChild(dl);
+  }
   $<HTMLButtonElement>('#docAddLine')!.addEventListener('click', () => addLine());
   // seed a sample line
   addLine('T-shirts, cotton', '610910', 'CN', '1000', 'PCS', '5', '200', '220');
@@ -167,6 +297,7 @@ function wireDocs(): void {
       date: $<HTMLInputElement>('#docDate')!.value || new Date().toISOString().slice(0, 10),
       shipper: { name: $<HTMLInputElement>('#docShip')!.value, address: '', country: $<HTMLInputElement>('#docShipC')!.value },
       consignee: { name: $<HTMLInputElement>('#docCons')!.value, address: '', country: $<HTMLInputElement>('#docConsC')!.value },
+      carrier: $<HTMLInputElement>('#docCarrier')!.value || undefined,
       blNo: $<HTMLInputElement>('#docBl')!.value,
       portOfLoading: $<HTMLInputElement>('#docPol')!.value,
       portOfDischarge: $<HTMLInputElement>('#docPod')!.value,
@@ -199,6 +330,7 @@ function wireDocs(): void {
       '<h1>' + esc(r.title) + '</h1><p class="muted">No. ' + esc(r.docNo) + ' · ' + esc(r.input.date) + '</p>' +
       '<p><b>Shipper:</b> ' + esc(r.input.shipper.name) + ' (' + esc(r.input.shipper.country) + ')<br>' +
       '<b>Consignee:</b> ' + esc(r.input.consignee.name) + ' (' + esc(r.input.consignee.country) + ')</p>' +
+      (r.input.carrier ? `<p><b>Carrier:</b> ${esc(r.input.carrier)}</p>` : '') +
       (r.input.blNo ? `<p><b>B/L:</b> ${esc(r.input.blNo)}</p>` : '') +
       (r.input.portOfLoading || r.input.portOfDischarge ? `<p><b>Routing:</b> ${esc(r.input.portOfLoading)} → ${esc(r.input.portOfDischarge)}</p>` : '') +
       (r.input.incoterms ? `<p><b>Incoterms:</b> ${esc(r.input.incoterms)} · <b>Currency:</b> ${esc(r.input.currency)}</p>` : '') +
@@ -212,16 +344,17 @@ function wireDocs(): void {
 }
 
 // ---- 2. HS code + tariff lookup ----
-function wireHs(): void {
+function wireHs(root: HTMLElement): void {
   const body = $<HTMLElement>('#body-hs')!;
   body.innerHTML =
     '<div class="vgm-calc-grid">' +
-    '<div><label for="hsQ">Search (keyword or HS fragment)</label><input id="hsQ" class="vgm-input" placeholder="smartphone" /></div>' +
+    '<div id="ac-slot-hsQ"></div>' +
     '<div><label for="hsMarket">Market</label><select id="hsMarket" class="vgm-input"><option value="us">US (HTSUS)</option><option value="eu">EU (TARIC)</option><option value="cn">China</option><option value="jp">Japan</option><option value="in">India</option></select></div>' +
     '<div><label for="hsVal">Customs value (USD)</label><input id="hsVal" class="vgm-input" type="number" placeholder="10000" /></div>' +
     '</div>' +
     '<div class="vgm-row"><button class="btn btn-primary" id="hsGo" type="button">Search</button></div>' +
     '<div id="hsResult" class="vgm-result" aria-live="polite"></div>';
+  injectAc(root, 'ac-slot-hsQ', { id: 'hsQ', label: 'Search (keyword or HS code)', placeholder: 'smartphone · 851713', items: HS_ITEMS });
   const run = (): void => {
     const q = $<HTMLInputElement>('#hsQ')!.value;
     const sr = trade.hsSearch(q);
@@ -242,7 +375,7 @@ function wireHs(): void {
 }
 
 // ---- 3. Incoterms 2020 risk matrix ----
-function wireIncoterms(): void {
+function wireIncoterms(_root: HTMLElement): void {
   const body = $<HTMLElement>('#body-incoterms')!;
   const opts = trade.INCOTERMS_2020.map((t) => `<option value="${t.code}">${t.code} — ${esc(t.name)}</option>`).join('');
   body.innerHTML =
@@ -271,7 +404,7 @@ function wireIncoterms(): void {
 }
 
 // ---- 4. Demurrage & detention ----
-function wireDemurrage(): void {
+function wireDemurrage(_root: HTMLElement): void {
   const body = $<HTMLElement>('#body-demurrage')!;
   const opts = trade.CARRIER_FREE_TIME.map((c) => `<option value="${esc(c.carrier)}">${esc(c.carrier)} (${c.freeDaysDemurrage}/${c.freeDaysDetention} free)</option>`).join('');
   body.innerHTML =
@@ -299,7 +432,7 @@ function wireDemurrage(): void {
 }
 
 // ---- 5. Cargo claims limit ----
-function wireClaims(): void {
+function wireClaims(_root: HTMLElement): void {
   const body = $<HTMLElement>('#body-claims')!;
   const opts = trade.CLAIMS_REGIMES.map((r) => `<option value="${r.id}">${esc(r.label)}</option>`).join('');
   body.innerHTML =
@@ -326,7 +459,7 @@ function wireClaims(): void {
 }
 
 // ---- 6. Carrier tracking aggregator ----
-function wireTracking(): void {
+function wireTracking(_root: HTMLElement): void {
   const body = $<HTMLElement>('#body-tracking')!;
   body.innerHTML =
     '<div class="vgm-calc-grid"><div><label for="trQ">Container / B/L number</label><input id="trQ" class="vgm-input mono" placeholder="MSCU6639870" /></div></div>' +
@@ -344,7 +477,7 @@ function wireTracking(): void {
 }
 
 // ---- 7. Bunker + BAF ----
-function wireBaf(): void {
+function wireBaf(_root: HTMLElement): void {
   const body = $<HTMLElement>('#body-baf')!;
   body.innerHTML =
     '<div class="vgm-calc-grid">' +
@@ -366,7 +499,7 @@ function wireBaf(): void {
 }
 
 // ---- 8. DG compatibility checker ----
-function wireDg(): void {
+function wireDg(_root: HTMLElement): void {
   const body = $<HTMLElement>('#body-dg')!;
   const opts = trade.DG_CLASSES.map((c) => `<option value="${c.code}">${esc(c.code)} — ${esc(c.label)}</option>`).join('');
   body.innerHTML =
@@ -391,7 +524,7 @@ function wireDg(): void {
 }
 
 // ---- 9. Pallet & packaging wizard ----
-function wirePallet(): void {
+function wirePallet(_root: HTMLElement): void {
   const body = $<HTMLElement>('#body-pallet')!;
   const opts = trade.PALLET_SPECS.map((p) => `<option value="${p.code}">${esc(p.name)}</option>`).join('');
   body.innerHTML =
@@ -421,7 +554,7 @@ function wirePallet(): void {
 }
 
 // ---- 10. Letter of credit document checker ----
-function wireLc(): void {
+function wireLc(_root: HTMLElement): void {
   const body = $<HTMLElement>('#body-lc')!;
   const docChk = (id: string, label: string) => `<label class="vgm-iicl-row"><span>${esc(label)}</span><input type="checkbox" class="lc-doc" data-id="${id}" ${id === 'commercial-invoice' || id === 'bill-of-lading' ? 'checked' : ''} /></label>`;
   const reqChk = (id: string, label: string) => `<label class="vgm-iicl-row"><span>${esc(label)}</span><input type="checkbox" class="lc-req" data-id="${id}" ${id === 'commercial-invoice' || id === 'bill-of-lading' ? 'checked' : ''} /></label>`;

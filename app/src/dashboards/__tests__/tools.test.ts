@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { renderVgm } from '../vgm';
 import { renderTools } from '../tools';
 
-describe('renderTools — the ten B-tool cards (jsdom)', () => {
+describe('renderTools — tile-button nav + autocomplete (jsdom)', () => {
   let root: HTMLElement;
   beforeEach(() => {
     root = document.createElement('div');
@@ -11,14 +11,62 @@ describe('renderTools — the ten B-tool cards (jsdom)', () => {
     renderTools(root);
   });
 
-  it('renders the header + all 10 tool cards', () => {
+  it('renders the header + 10 tile buttons + 10 tool cards', () => {
     expect(root.querySelector('h1')!.textContent).toContain('Trade Tools');
+    expect(root.querySelectorAll('.tools-tiles .tile').length).toBe(10);
     const ids = ['docs', 'hs', 'incoterms', 'demurrage', 'claims', 'tracking', 'baf', 'dg', 'pallet', 'lc'];
     for (const id of ids) {
       expect(root.querySelector(`#tool-${id}`), `card #tool-${id}`).toBeTruthy();
     }
-    // filter chips jump to each card
-    expect(root.querySelectorAll('.tools-filter .chip').length).toBe(10);
+  });
+
+  it('defaults to the first tool (docs shown, others hidden) + marks its tile active', () => {
+    expect(root.querySelector('#tool-docs')!.hasAttribute('hidden')).toBe(false);
+    expect(root.querySelector('#tool-hs')!.hasAttribute('hidden')).toBe(true);
+    const active = root.querySelector<HTMLElement>('.tools-tiles .tile.active');
+    expect(active).toBeTruthy();
+    expect(active!.dataset.tool).toBe('docs');
+    expect(root.querySelector('#toolsActiveName')!.textContent).toContain('Documents');
+  });
+
+  it('clicking a tile shows that tool card and hides the others', () => {
+    root.querySelector<HTMLButtonElement>('.tools-tiles .tile[data-tool="dg"]')!.click();
+    expect(root.querySelector('#tool-dg')!.hasAttribute('hidden')).toBe(false);
+    expect(root.querySelector('#tool-docs')!.hasAttribute('hidden')).toBe(true);
+    expect(root.querySelector<HTMLElement>('.tools-tiles .tile.active')!.dataset.tool).toBe('dg');
+  });
+
+  it('Documents card has autocomplete fields for shipper / country / port / currency / incoterms / carrier', () => {
+    for (const id of ['docShip', 'docShipC', 'docCons', 'docConsC', 'docCarrier', 'docPol', 'docPod', 'docInc', 'docCur']) {
+      const inp = root.querySelector(`#${id}`);
+      expect(inp, `#${id}`).toBeTruthy();
+      expect(inp!.classList.contains('vgm-ac-input')).toBe(true);
+    }
+  });
+
+  it('autocomplete filters countries as the user types (Germany)', () => {
+    const inp = root.querySelector<HTMLInputElement>('#docShipC')!;
+    inp.value = 'Ger';
+    inp.dispatchEvent(new Event('input'));
+    const list = inp.closest('.vgm-ac')!.querySelector('.vgm-ac-list')!;
+    expect(list.textContent).toContain('Germany');
+  });
+
+  it('autocomplete filters ports by UN/LOCODE (Rotterdam)', () => {
+    const inp = root.querySelector<HTMLInputElement>('#docPol')!;
+    inp.value = 'RTM';
+    inp.dispatchEvent(new Event('input'));
+    const list = inp.closest('.vgm-ac')!.querySelector('.vgm-ac-list')!;
+    expect(list.textContent).toContain('Rotterdam');
+  });
+
+  it('selecting an autocomplete item writes the value into the input', () => {
+    const inp = root.querySelector<HTMLInputElement>('#docCur')!;
+    inp.value = 'US';
+    inp.dispatchEvent(new Event('input'));
+    const item = inp.closest('.vgm-ac')!.querySelector<HTMLElement>('.vgm-ac-item')!;
+    item.click();
+    expect(inp.value).toBe('USD');
   });
 
   it('Documents card has the line-item builder seeded with one sample line', () => {
@@ -27,8 +75,7 @@ describe('renderTools — the ten B-tool cards (jsdom)', () => {
   });
 
   it('Incoterms card shows the 11 Incoterms 2020 options', () => {
-    const sel = root.querySelector<HTMLSelectElement>('#inQ')!;
-    expect(sel.options.length).toBe(11);
+    expect(root.querySelector<HTMLSelectElement>('#inQ')!.options.length).toBe(11);
   });
 
   it('DG checker has the 15 IMDG classes on both selects', () => {
@@ -36,7 +83,8 @@ describe('renderTools — the ten B-tool cards (jsdom)', () => {
     expect(root.querySelector<HTMLSelectElement>('#dgB')!.options.length).toBe(15);
   });
 
-  it('computing a DG segregation does not throw', () => {
+  it('opening the DG tile + computing a segregation does not throw', () => {
+    root.querySelector<HTMLButtonElement>('.tools-tiles .tile[data-tool="dg"]')!.click();
     const selA = root.querySelector<HTMLSelectElement>('#dgA')!;
     const selB = root.querySelector<HTMLSelectElement>('#dgB')!;
     selA.value = '3'; selB.value = '5.1';
@@ -51,7 +99,7 @@ describe('renderTools — the ten B-tool cards (jsdom)', () => {
     expect(root.querySelector('#bfResult')!.textContent).toContain('BAF');
   });
 
-  it('carrier tracking builds 12 deeplinks', () => {
+  it('carrier tracking builds ≥10 deeplinks', () => {
     (root.querySelector('#trQ') as HTMLInputElement)!.value = 'MSCU6639870';
     root.querySelector<HTMLButtonElement>('#trGo')!.click();
     const links = root.querySelectorAll('#trResult a');
