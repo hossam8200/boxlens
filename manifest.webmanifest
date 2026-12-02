@@ -1,0 +1,15 @@
+{
+  "name": "BoxLens — Container Compliance & Port Intelligence",
+  "short_name": "BoxLens",
+  "description": "Enterprise container-compliance & port-intelligence dashboards + trade tools. ISO 6346 validation, VGM, 5,410 WPI ports, live operational feeds. Honesty-first provenance, $0 recurring cost.",
+  "start_url": "/dashboards",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a1628",
+  "theme_color": "#0f766e",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
