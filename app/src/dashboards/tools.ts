@@ -126,79 +126,50 @@ export function renderTools(root: HTMLElement): void {
   const head = el('div', { class: 'glass vgm-head tools-head-compact' });
   head.innerHTML =
     '<div class="vgm-head-row"><h1>Trade Tools</h1>' +
+    '<span id="toolsActiveName" class="mono muted small"></span>' +
     '<span class="dc-badge dc-live"><span class="dot"></span>OFFLINE · client-side</span></div>' +
-    '<p class="tiny muted tools-head-hint">Pick a tile below to open a tool · key fields (shipper, country, port, currency, Incoterms, carrier, HS) autocomplete as you type.</p>';
+    '<p class="tiny muted tools-head-hint">Pick a tool from the sidebar · key fields (shipper, country, port, currency, Incoterms, carrier, HS) autocomplete as you type.</p>';
   root.appendChild(head);
 
-  // ---- Tool launcher: contained panel, grouped + labeled rows, numbered,
-  //      color-striped tiles (the prominent "pick a tool" zone). Collapsible
-  //      so that once a tool is picked the panel folds away and the active
-  //      tool's form rises to the top of the page. ----
-  const launcher = el('section', { class: 'glass tool-launcher' });
-  launcher.innerHTML =
-    '<div class="tool-launcher-head"><h2>Pick a tool</h2>' +
-    '<span class="tiny muted">10 tools · grouped by workflow</span>' +
-    '<button type="button" class="btn btn-ghost sm tool-launcher-toggle" aria-expanded="true">Hide ▾</button></div>';
-  const tilesWrap = el('div', { class: 'tools-tiles', role: 'list' });
+  // ---- Two-pane layout: a sticky left sidebar (the tool list, always
+  //      visible) + a main area (the active tool's form). No vertical stack
+  //      of launcher-then-tool, so the page never loads scrolled down. ----
+  const layout = el('div', { class: 'tools-layout' });
+
+  // ---- Sidebar: 10 tools grouped by workflow, numbered, color-banded. ----
+  const sidebar = el('aside', { class: 'glass tools-sidebar', 'aria-label': 'Trade tools' });
+  sidebar.innerHTML =
+    '<div class="tools-sidebar-head"><h2>Tools</h2><span class="tiny muted">10</span></div>';
   for (const g of GROUPS) {
     const groupTools = TOOLS.filter((t) => t.group === g.id);
-    const grp = el('div', { class: 'tool-group', 'data-cat': g.id, role: 'group',
+    const grp = el('div', { class: 'tools-side-group', 'data-cat': g.id, role: 'group',
       'aria-label': g.label });
     grp.innerHTML =
-      `<div class="tool-group-label"><span class="tool-group-stripe"></span>` +
-      `<span class="tool-group-name">${esc(g.label)}</span>` +
-      `<span class="tiny muted tool-group-count">${groupTools.length}</span></div>`;
-    const grid = el('div', { class: 'tile-grid tool-group-grid' });
+      `<div class="tools-side-group-label"><span class="tool-group-stripe" data-cat="${g.id}"></span>` +
+      `<span>${esc(g.label)}</span><span class="tiny muted">${groupTools.length}</span></div>`;
     for (const t of groupTools) {
       const num = TOOLS.findIndex((x) => x.id === t.id) + 1;
-      const tile = el('button', {
+      const item = el('button', {
         type: 'button',
-        class: 'tile',
+        class: 'tools-side-item',
         'data-tool': t.id,
         'data-cat': t.group,
+        title: escAttr(t.title),
         'aria-label': `Open ${t.title}`,
-        role: 'listitem',
       });
-      tile.innerHTML =
-        `<span class="tile-num">${num}</span>` +
-        `<span class="tile-stripe"></span>` +
-        `<div class="tile-icon-chip">${t.icon}</div>` +
-        `<div class="tile-body"><div class="tile-title">${esc(t.title)}</div>` +
-        `<div class="tile-blurb muted small">${esc(t.blurb)}</div></div>` +
-        `<div class="tile-foot"><span class="dc-badge dc-live"><span class="dot"></span>${esc(t.badge)}</span>` +
-        `<span class="status-hint"></span></div>`;
-      tile.addEventListener('click', () => selectTool(t.id, true));
-      grid.appendChild(tile);
+      item.innerHTML =
+        `<span class="tools-side-num">${num}</span>` +
+        `<span class="tools-side-icon">${t.icon}</span>` +
+        `<span class="tools-side-label">${esc(t.short)}</span>` +
+        `<span class="tools-side-full muted small">${esc(t.title)}</span>`;
+      item.addEventListener('click', () => selectTool(t.id, true));
+      grp.appendChild(item);
     }
-    grp.appendChild(grid);
-    tilesWrap.appendChild(grp);
-  }
-  launcher.appendChild(tilesWrap);
-  root.appendChild(launcher);
-  // Collapse toggle: folds the tile groups so the active tool rises to the top.
-  const toggle = launcher.querySelector<HTMLButtonElement>('.tool-launcher-toggle')!;
-  toggle.addEventListener('click', () => setLauncherCollapsed(!launcher.classList.contains('collapsed')));
-
-  // ---- Sticky compact switcher bar: breadcrumb + 10 numbered chips, always
-  //      reachable while you are deep in a tool's form/results. ----
-  const switcher = el('div', { class: 'glass tool-switcher' });
-  const chipsHtml = TOOLS.map((t) => {
-    const num = TOOLS.findIndex((x) => x.id === t.id) + 1;
-    return `<button type="button" class="switch-chip" data-tool="${t.id}" data-cat="${t.group}" ` +
-      `title="${escAttr(t.title)}" aria-label="${escAttr(t.title)}">` +
-      `<span class="switch-chip-num">${num}</span><span class="switch-chip-lbl">${esc(t.short)}</span>` +
-      `<span class="switch-chip-dot"></span></button>`;
-  }).join('');
-  switcher.innerHTML =
-    '<div class="tool-switcher-cur"><span class="tiny muted">Showing</span>' +
-    '<span id="toolsActiveName" class="mono"></span></div>' +
-    `<div class="tool-switcher-chips">${chipsHtml}</div>`;
-  root.appendChild(switcher);
-  for (const chip of switcher.querySelectorAll<HTMLButtonElement>('.switch-chip')) {
-    chip.addEventListener('click', () => selectTool(chip.dataset.tool ?? '', true));
+    sidebar.appendChild(grp);
   }
 
-  // ---- Panel: every tool card rendered; only the active one is shown ----
+  // ---- Main: every tool card rendered; only the active one is shown ----
+  const main = el('main', { class: 'tools-main', id: 'toolsMain' });
   const panel = el('div', { class: 'tools-panel', id: 'toolsPanel' });
   for (const t of TOOLS) {
     const card = el('article', { class: 'glass vgm-card tools-card', id: `tool-${t.id}`, hidden: '' });
@@ -209,45 +180,39 @@ export function renderTools(root: HTMLElement): void {
       `<div id="body-${t.id}"></div>`;
     panel.appendChild(card);
   }
-  root.appendChild(panel);
+  main.appendChild(panel);
+
+  layout.appendChild(sidebar);
+  layout.appendChild(main);
+  root.appendChild(layout);
 
   // ---- Wire each tool (cards are in the DOM; hidden ones still wire fine) ----
   wireDocs(root); wireHs(root); wireIncoterms(root); wireDemurrage(root);
   wireClaims(root); wireTracking(root); wireBaf(root); wireDg(root); wirePallet(root); wireLc(root);
 
-  // ---- Default to the first tool ----
+  // ---- Default to the first tool. NOT user-initiated → no scroll, so the
+  //      page loads at the top with the sidebar + first tool in view. ----
   selectTool(TOOLS[0]!.id);
 
-  // ---- Fold/unfold the launcher. When folded the tile groups hide and the
-  //      active tool's card rises to just under the sticky switcher. ----
-  function setLauncherCollapsed(collapsed: boolean): void {
-    launcher.classList.toggle('collapsed', collapsed);
-    toggle.textContent = collapsed ? 'Show tools ▾' : 'Hide ▾';
-    toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-  }
-
-  // ---- Show one tool at a time + highlight its tile + sticky chip. A
-  //      user-initiated pick also folds the launcher so the tool rises up. ----
+  // ---- Show one tool at a time + highlight its sidebar item. On a user
+  //      pick, gently bring the tool card into view (block:'nearest' only
+  //      scrolls if the user had scrolled past it — never on a fresh load,
+  //      where the card already sits at the top of the main area). ----
   function selectTool(id: string, userInitiated = false): void {
     for (const card of root.querySelectorAll<HTMLElement>('.tools-card')) {
       card.hidden = card.id !== `tool-${id}`;
     }
-    for (const tile of root.querySelectorAll<HTMLButtonElement>('.tools-tiles .tile')) {
-      const on = tile.dataset.tool === id;
-      tile.classList.toggle('active', on);
-      tile.setAttribute('aria-current', on ? 'true' : 'false');
-    }
-    for (const chip of root.querySelectorAll<HTMLButtonElement>('.tool-switcher .switch-chip')) {
-      const on = chip.dataset.tool === id;
-      chip.classList.toggle('active', on);
-      chip.setAttribute('aria-current', on ? 'true' : 'false');
+    for (const item of root.querySelectorAll<HTMLButtonElement>('.tools-side-item')) {
+      const on = item.dataset.tool === id;
+      item.classList.toggle('active', on);
+      item.setAttribute('aria-current', on ? 'true' : 'false');
     }
     const name = root.querySelector<HTMLElement>('#toolsActiveName');
     if (name) name.textContent = TOOLS.find((t) => t.id === id)?.title ?? id;
-    if (userInitiated) setLauncherCollapsed(true);
-    // Bring the just-shown card into view (jsdom / SSR have no scrollIntoView).
-    const card = root.querySelector<HTMLElement>(`#tool-${id}`);
-    if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' });
+    if (userInitiated) {
+      const card = root.querySelector<HTMLElement>(`#tool-${id}`);
+      if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' });
+    }
   }
 }
 

@@ -11,66 +11,41 @@ describe('renderTools — tile-button nav + autocomplete (jsdom)', () => {
     renderTools(root);
   });
 
-  it('renders compact header + 3 category groups + 10 numbered tiles + 10 sticky chips + 10 cards', () => {
+  it('renders compact header + sidebar with 3 groups + 10 numbered items + 10 cards', () => {
     expect(root.querySelector('h1')!.textContent).toContain('Trade Tools');
-    expect(root.querySelectorAll('.tool-group').length).toBe(3);
-    expect(root.querySelectorAll('.tools-tiles .tile').length).toBe(10);
-    expect(root.querySelectorAll('.tools-tiles .tile-num').length).toBe(10);
-    expect(root.querySelectorAll('.tool-switcher .switch-chip').length).toBe(10);
+    expect(root.querySelectorAll('.tools-side-group').length).toBe(3);
+    expect(root.querySelectorAll('.tools-side-item').length).toBe(10);
+    expect(root.querySelectorAll('.tools-side-num').length).toBe(10);
     const ids = ['docs', 'hs', 'incoterms', 'demurrage', 'claims', 'tracking', 'baf', 'dg', 'pallet', 'lc'];
     for (const id of ids) {
       expect(root.querySelector(`#tool-${id}`), `card #tool-${id}`).toBeTruthy();
     }
-    // tiles are numbered 1–10 in workflow order
-    const nums = Array.from(root.querySelectorAll<HTMLElement>('.tools-tiles .tile-num')).map((n) => n.textContent);
+    // sidebar items are numbered 1–10 in workflow order
+    const nums = Array.from(root.querySelectorAll<HTMLElement>('.tools-side-num')).map((n) => n.textContent);
     expect(nums).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
-    // the first tile is the Documents tool in the docs-tariffs group
-    expect(root.querySelector<HTMLElement>('.tools-tiles .tile')!.dataset.cat).toBe('docs-tariffs');
+    // the first item is the Documents tool in the docs-tariffs group
+    expect(root.querySelector<HTMLElement>('.tools-side-item')!.dataset.cat).toBe('docs-tariffs');
   });
 
-  it('defaults to the first tool (docs shown, others hidden) + marks its tile + chip active', () => {
+  it('defaults to the first tool (docs shown, others hidden) + marks its sidebar item active + shows the name', () => {
     expect(root.querySelector('#tool-docs')!.hasAttribute('hidden')).toBe(false);
     expect(root.querySelector('#tool-hs')!.hasAttribute('hidden')).toBe(true);
-    expect(root.querySelector<HTMLElement>('.tools-tiles .tile.active')!.dataset.tool).toBe('docs');
-    expect(root.querySelector<HTMLElement>('.tool-switcher .switch-chip.active')!.dataset.tool).toBe('docs');
+    expect(root.querySelector<HTMLElement>('.tools-side-item.active')!.dataset.tool).toBe('docs');
     expect(root.querySelector('#toolsActiveName')!.textContent).toContain('Documents');
   });
 
-  it('clicking a tile shows that tool card, hides the others + syncs the sticky chip', () => {
-    root.querySelector<HTMLButtonElement>('.tools-tiles .tile[data-tool="dg"]')!.click();
+  it('clicking a sidebar item shows that tool card, hides the others + syncs the active item', () => {
+    root.querySelector<HTMLButtonElement>('.tools-side-item[data-tool="dg"]')!.click();
     expect(root.querySelector('#tool-dg')!.hasAttribute('hidden')).toBe(false);
     expect(root.querySelector('#tool-docs')!.hasAttribute('hidden')).toBe(true);
-    expect(root.querySelector<HTMLElement>('.tools-tiles .tile.active')!.dataset.tool).toBe('dg');
-    expect(root.querySelector<HTMLElement>('.tool-switcher .switch-chip.active')!.dataset.tool).toBe('dg');
+    expect(root.querySelector<HTMLElement>('.tools-side-item.active')!.dataset.tool).toBe('dg');
   });
 
-  it('clicking a sticky switcher chip opens that tool (always-reachable nav)', () => {
-    root.querySelector<HTMLButtonElement>('.tool-switcher .switch-chip[data-tool="lc"]')!.click();
-    expect(root.querySelector('#tool-lc')!.hasAttribute('hidden')).toBe(false);
-    expect(root.querySelector('#tool-docs')!.hasAttribute('hidden')).toBe(true);
-    expect(root.querySelector<HTMLElement>('.tools-tiles .tile.active')!.dataset.tool).toBe('lc');
-  });
-
-  it('sticky chips carry short self-describing labels (not number-only)', () => {
-    const labels = Array.from(root.querySelectorAll<HTMLElement>('.switch-chip-lbl')).map((n) => n.textContent);
+  it('sidebar items carry short self-describing labels (not number-only)', () => {
+    const labels = Array.from(root.querySelectorAll<HTMLElement>('.tools-side-label')).map((n) => n.textContent);
     expect(labels.length).toBe(10);
     expect(labels[0]).toBe('Docs');
     expect(labels).toContain('L/C');
-  });
-
-  it('folds the launcher after a user picks a tool (tool rises to the top)', () => {
-    expect(root.querySelector('.tool-launcher')!.classList.contains('collapsed')).toBe(false);
-    root.querySelector<HTMLButtonElement>('.tools-tiles .tile[data-tool="dg"]')!.click();
-    expect(root.querySelector('.tool-launcher')!.classList.contains('collapsed')).toBe(true);
-    expect(root.querySelector<HTMLButtonElement>('.tool-launcher-toggle')!.textContent).toContain('Show');
-  });
-
-  it('the launcher toggle re-expands the folded tile groups', () => {
-    root.querySelector<HTMLButtonElement>('.tools-tiles .tile[data-tool="dg"]')!.click();
-    expect(root.querySelector('.tool-launcher')!.classList.contains('collapsed')).toBe(true);
-    root.querySelector<HTMLButtonElement>('.tool-launcher-toggle')!.click();
-    expect(root.querySelector('.tool-launcher')!.classList.contains('collapsed')).toBe(false);
-    expect(root.querySelector<HTMLButtonElement>('.tool-launcher-toggle')!.textContent).toContain('Hide');
   });
 
   it('Documents card has autocomplete fields for shipper / country / port / currency / incoterms / carrier', () => {
@@ -120,8 +95,8 @@ describe('renderTools — tile-button nav + autocomplete (jsdom)', () => {
     expect(root.querySelector<HTMLSelectElement>('#dgB')!.options.length).toBe(15);
   });
 
-  it('opening the DG tile + computing a segregation does not throw', () => {
-    root.querySelector<HTMLButtonElement>('.tools-tiles .tile[data-tool="dg"]')!.click();
+  it('opening the DG sidebar item + computing a segregation does not throw', () => {
+    root.querySelector<HTMLButtonElement>('.tools-side-item[data-tool="dg"]')!.click();
     const selA = root.querySelector<HTMLSelectElement>('#dgA')!;
     const selB = root.querySelector<HTMLSelectElement>('#dgB')!;
     selA.value = '3'; selB.value = '5.1';
