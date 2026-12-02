@@ -34,6 +34,24 @@ describe('renderTools — tile-button nav + autocomplete (jsdom)', () => {
     expect(root.querySelector('#toolsActiveName')!.textContent).toContain('Documents');
   });
 
+  it('honours a deep-linked initial tool id (renderTools(root, "dg") opens DG)', () => {
+    const r = document.createElement('div');
+    document.body.appendChild(r);
+    renderTools(r, 'dg');
+    expect(r.querySelector('#tool-dg')!.hasAttribute('hidden')).toBe(false);
+    expect(r.querySelector('#tool-docs')!.hasAttribute('hidden')).toBe(true);
+    expect(r.querySelector<HTMLElement>('.tools-side-item.active')!.dataset.tool).toBe('dg');
+    expect(r.querySelector('#toolsActiveName')!.textContent).toContain('Compatibility');
+  });
+
+  it('ignores an unknown deep-link id and falls back to the first tool', () => {
+    const r = document.createElement('div');
+    document.body.appendChild(r);
+    renderTools(r, 'no-such-tool');
+    expect(r.querySelector('#tool-docs')!.hasAttribute('hidden')).toBe(false);
+    expect(r.querySelector<HTMLElement>('.tools-side-item.active')!.dataset.tool).toBe('docs');
+  });
+
   it('clicking a sidebar item shows that tool card, hides the others + syncs the active item', () => {
     root.querySelector<HTMLButtonElement>('.tools-side-item[data-tool="dg"]')!.click();
     expect(root.querySelector('#tool-dg')!.hasAttribute('hidden')).toBe(false);

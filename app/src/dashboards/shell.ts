@@ -20,7 +20,8 @@ import { parseHash, buildHash, readDashboard, readFilters, writeHash } from './f
 import { fetchHealth, apiBase } from './framework/api';
 import type { DashboardId, FilterState } from './framework/types';
 import { el } from './framework/components';
-import { tileGallery } from './framework/gallery';
+import { tileGallery, toolsGallery, gallerySidebar, type SectionItem } from './framework/gallery';
+import { TOOLS, isToolId } from './tools-catalog';
 import { autocompleteField, type AutocompleteItem } from './framework/autocomplete';
 import { COUNTRY_ITEMS } from '../vgm/ports';
 
@@ -231,8 +232,42 @@ export function mountShell(root: HTMLElement): Shell {
   async function renderGallery(): Promise<void> {
     setActive(null);
     content.innerHTML = '';
-    const gallery = tileGallery(DASHBOARD_CATALOG, (d) => void navigate(d.id));
-    content.appendChild(gallery);
+
+    // Two-pane landing: a sticky left sidebar (sections + tool nav) and a main
+    // column with the dashboard gallery + a Trade Tools grid.
+    const layout = el('div', { class: 'dash-gallery-layout' });
+
+    // ---- Sidebar: sections (same destinations as the topbar aux nav) + the
+    //      ten trade tools as deep-links to #/tools/<id>. ----
+    const sections: SectionItem[] = [
+      { id: 'dashboards', icon: '▦', label: 'Dashboards' },
+      { id: 'vgm', icon: '🧮', label: 'VGM & Container' },
+      { id: 'tools', icon: '🧰', label: 'Trade Tools' },
+      { id: 'features', icon: '✨', label: 'Features' },
+      { id: 'api', icon: '⚡', label: 'Platform & API' },
+    ];
+    const side = gallerySidebar(
+      sections,
+      TOOLS,
+      'dashboards',
+      (s) => {
+        if (s.id === 'dashboards') void navigate(null);
+        else if (s.id === 'vgm') navigateVgm();
+        else if (s.id === 'tools') navigateTools();
+        else if (s.id === 'features') navigateFeatures();
+        else if (s.id === 'api') navigateApi();
+      },
+      (t) => navigateTools(t.id),
+    );
+    layout.appendChild(side);
+
+    // ---- Main: dashboard gallery + Trade Tools grid ----
+    const mainCol = el('div', { class: 'dash-gallery-main' });
+    mainCol.appendChild(tileGallery(DASHBOARD_CATALOG, (d) => { void navigate(d.id); }));
+    mainCol.appendChild(toolsGallery(TOOLS, (t) => navigateTools(t.id)));
+    layout.appendChild(mainCol);
+
+    content.appendChild(layout);
   }
 
   function navigateFeatures(): void {
@@ -263,9 +298,12 @@ export function mountShell(root: HTMLElement): Shell {
     void renderVgmPage();
   }
 
-  function navigateTools(): void {
-    if (typeof history !== 'undefined') history.replaceState(null, '', '#/tools');
-    location.hash = '#/tools';
+  function navigateTools(toolId?: string): void {
+    // Deep-link: #/tools/<id> opens that tool directly (used by the gallery
+    // tools grid + sidebar). An unknown/missing id falls back to #/tools.
+    const hash = isToolId(toolId) ? `#/tools/${toolId}` : '#/tools';
+    if (typeof history !== 'undefined') history.replaceState(null, '', hash);
+    location.hash = hash;
     void renderToolsPage();
   }
 
@@ -274,11 +312,14 @@ export function mountShell(root: HTMLElement): Shell {
     const my = ++renderToken;
     setActive(null, 'tools');
     content.innerHTML = '';
+    // Parse #/tools/<id> so a deep-linked tool opens directly.
+    const m = /^#\/tools\/([^/?#]+)/.exec(location.hash);
+    const toolId = m && isToolId(m[1]) ? m[1] : undefined;
     try {
       const mod = await import('./tools');
       if (my !== renderToken) return; // a newer render started mid-import; abort
       content.innerHTML = '';
-      mod.renderTools(content);
+      mod.renderTools(content, toolId);
     } catch (err) {
       content.appendChild(el('div', { class: 'glass unavailable-state' }, [
         `Failed to load Trade Tools: ${err instanceof Error ? err.message : String(err)}`,

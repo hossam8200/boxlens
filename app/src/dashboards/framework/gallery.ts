@@ -7,6 +7,7 @@
 import type { DashboardMeta } from './registry';
 import { dataClassMeta } from './dataClass';
 import { el } from './components';
+import type { ToolDef } from '../tools-catalog';
 
 /** Short, concrete blurbs per dashboard — no generic placeholder copy. */
 const DASHBOARD_BLURB: Record<string, string> = {
@@ -122,4 +123,114 @@ export function tileGallery(
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** A top-level section link in the gallery sidebar. */
+export interface SectionItem {
+  id: string;
+  icon: string;
+  label: string;
+}
+
+/**
+ * Build the gallery left sidebar: a "Sections" group (Dashboards / VGM / Tools /
+ * Features / API) + a "Trade tools" group (the ten calculators). The active
+ * section is filled. onSection/onTool are click callbacks (the shell wires them
+ * to its navigate* functions). Pure data + DOM — jsdom-testable.
+ */
+export function gallerySidebar(
+  sections: ReadonlyArray<SectionItem>,
+  tools: ReadonlyArray<ToolDef>,
+  activeSection: string,
+  onSection: (s: SectionItem) => void,
+  onTool: (t: ToolDef) => void,
+): HTMLElement {
+  const side = el('aside', { class: 'glass dash-gallery-side', 'aria-label': 'Sections & tools' });
+  side.innerHTML =
+    '<div class="dash-gallery-side-head"><h2>Menu</h2><span class="tiny muted">BoxLens</span></div>';
+
+  const sec = el('div', { class: 'dash-side-group', role: 'group', 'aria-label': 'Sections' });
+  sec.innerHTML = '<div class="dash-side-group-label"><span>Sections</span></div>';
+  for (const s of sections) {
+    const isActive = s.id === activeSection;
+    const item = el('button', {
+      type: 'button',
+      class: `dash-side-item${isActive ? ' active' : ''}`,
+      'data-section': s.id,
+      'aria-label': s.label,
+      'aria-current': isActive ? 'true' : 'false',
+    });
+    item.innerHTML =
+      `<span class="dash-side-icon">${s.icon}</span>` +
+      `<span class="dash-side-label">${escapeHtml(s.label)}</span>`;
+    item.addEventListener('click', () => onSection(s));
+    sec.appendChild(item);
+  }
+  side.appendChild(sec);
+
+  const tg = el('div', { class: 'dash-side-group', role: 'group', 'aria-label': 'Trade tools' });
+  tg.innerHTML =
+    `<div class="dash-side-group-label"><span>Trade tools</span><span class="tiny muted">${tools.length}</span></div>`;
+  tools.forEach((t, i) => {
+    const item = el('button', {
+      type: 'button',
+      class: 'dash-side-item dash-side-tool',
+      'data-tool': t.id,
+      title: t.title,
+      'aria-label': `Open ${t.title}`,
+    });
+    item.innerHTML =
+      `<span class="dash-side-num">${i + 1}</span>` +
+      `<span class="dash-side-icon">${t.icon}</span>` +
+      `<span class="dash-side-label">${escapeHtml(t.short)}</span>`;
+    item.addEventListener('click', () => onTool(t));
+    tg.appendChild(item);
+  });
+  side.appendChild(tg);
+  return side;
+}
+
+/**
+ * Build the Trade Tools grid for the /dashboards landing: a header + a
+ * responsive grid of the ten offline calculators. Each tile is a button that
+ * calls onSelect(tool) on click (the shell routes to #/tools/<id>). Pure data
+ * + DOM — no fetch, no router, jsdom-testable.
+ */
+export function toolsGallery(
+  tools: ReadonlyArray<ToolDef>,
+  onSelect: (t: ToolDef) => void,
+): HTMLElement {
+  const wrap = el('div', { class: 'dash-tools-section' });
+  const head = el('div', { class: 'gallery-head glass' });
+  head.innerHTML =
+    '<h2>Trade tools</h2>' +
+    '<p class="muted small">Ten standalone shipping &amp; trade calculators — documents, ' +
+    'tariffs, cost, commercial and cargo. All run offline in your browser; click a tile to open it.</p>';
+  wrap.appendChild(head);
+
+  const grid = el('div', { class: 'tile-grid dash-tools-grid', role: 'list' });
+  tools.forEach((t, i) => {
+    const tile = el('button', {
+      class: 'tile dash-tool-tile',
+      'data-tool': t.id,
+      'aria-label': `Open ${t.title}`,
+      role: 'listitem',
+    });
+    tile.innerHTML =
+      `<span class="tile-num">${i + 1}</span>` +
+      `<span class="tile-stripe"></span>` +
+      `<div class="tile-icon">${t.icon}</div>` +
+      `<div class="tile-body">` +
+      `<div class="tile-title">${escapeHtml(t.title)}</div>` +
+      `<div class="tile-blurb muted small">${escapeHtml(t.blurb)}</div>` +
+      `</div>` +
+      `<div class="tile-foot">` +
+      `<span class="dc-badge dc-live"><span class="dot"></span>${escapeHtml(t.badge)}</span>` +
+      `<span class="status-hint">Open →</span>` +
+      `</div>`;
+    tile.addEventListener('click', () => onSelect(t));
+    grid.appendChild(tile);
+  });
+  wrap.appendChild(grid);
+  return wrap;
 }

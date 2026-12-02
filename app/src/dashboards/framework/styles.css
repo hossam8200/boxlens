@@ -995,3 +995,99 @@ select.vgm-input { cursor: pointer; }
   .tools-side-icon, .tools-side-full { display: none; }
 }
 
+/* ===========================================================================
+   Dashboards gallery — sidebar + tools grid (v2.12)
+   The /dashboards landing: a sticky left sidebar (sections + the 10 trade
+   tools) beside the existing dashboard gallery + a Trade Tools grid.
+   =========================================================================== */
+.dash-gallery-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.dash-gallery-main { min-width: 0; }
+.dash-gallery-main > .dash-gallery { margin-bottom: 18px; }
+
+.dash-gallery-side {
+  position: sticky;
+  top: calc(var(--tool-sticky-top, 65px) + 12px);
+  max-height: calc(100vh - var(--tool-sticky-top, 65px) - 24px);
+  overflow-y: auto;
+  padding: 12px 10px 14px;
+  scrollbar-width: thin;
+}
+.dash-gallery-side-head {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 2px 6px 8px; border-bottom: 1px solid var(--dash-glass-border); margin-bottom: 8px;
+}
+.dash-gallery-side-head h2 { margin: 0; font-size: 0.95rem; color: var(--dash-strong); }
+
+.dash-side-group { margin-bottom: 10px; }
+.dash-side-group:last-child { margin-bottom: 0; }
+.dash-side-group-label {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--dash-muted); padding: 6px 6px 4px;
+}
+.dash-side-group-label > span:last-child { margin-left: auto; }
+
+/* Section items: icon + label (2 cols). Tool items add a number (3 cols). */
+.dash-side-item {
+  display: grid;
+  grid-template-columns: 22px auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--dash-strong);
+  cursor: pointer;
+  text-align: left;
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+.dash-side-item.dash-side-tool { grid-template-columns: 20px 22px auto; }
+.dash-side-item:hover { background: var(--dash-glass-2); }
+.dash-side-num {
+  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 0.66rem; font-weight: 700;
+  background: var(--dash-glass); border: 1px solid var(--dash-glass-border); color: var(--dash-muted);
+}
+.dash-side-icon { font-size: 1.02rem; line-height: 1; }
+.dash-side-label { font-weight: 700; }
+.dash-side-item.active {
+  background: var(--dash-primary, #2563eb);
+  border-color: var(--dash-primary, #2563eb);
+  color: #fff;
+}
+.dash-side-item.active .dash-side-num { background: rgba(255,255,255,0.2); border-color: rgba(255,255,255,0.4); color: #fff; }
+
+/* Tools grid tiles reuse the .tile base with a numbered chip top-right. */
+.dash-tools-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.dash-tool-tile { position: relative; }
+.dash-tool-tile .tile-num {
+  position: absolute; top: 8px; right: 10px;
+  width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 0.66rem; font-weight: 700;
+  background: var(--dash-glass); border: 1px solid var(--dash-glass-border); color: var(--dash-muted);
+}
+
+/* Mobile: sidebar becomes a horizontal scrollable strip above the gallery. */
+@media (max-width: 900px) {
+  .dash-gallery-layout { grid-template-columns: 1fr; }
+  .dash-gallery-side {
+    position: static; max-height: none; overflow: visible;
+    padding: 8px 6px; display: flex; flex-direction: row; gap: 6px; overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .dash-gallery-side-head { display: none; }
+  .dash-side-group { display: flex; flex-direction: row; gap: 6px; margin: 0; flex: none; }
+  .dash-side-group-label { display: none; }
+  .dash-side-item { grid-template-columns: 22px auto; flex: none; white-space: nowrap; padding: 6px 10px; }
+  .dash-side-item.dash-side-tool { grid-template-columns: 20px 22px auto; }
+  .dash-tools-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+}
+
