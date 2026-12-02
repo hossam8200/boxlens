@@ -1,6 +1,11 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script>/* Route hash-app URLs (#/tools, #/vgm, #/api, #/dashboards*) to the SPA
+   at /dashboards so they are directly loadable + bookmarkable from the root
+   domain. The bare landing (no hash) stays on this marketing page. */
+if(/^#\/(tools|vgm|api|dashboards)/.test(location.hash))location.replace('/dashboards'+location.hash);
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="BoxLens — Container Compliance & Port Intelligence. A tour of the platform's real-data capabilities: ISO 6346 validation, VGM, NGA World Port Index, World Bank trade macro, live operational feeds, and a honesty-first provenance model.">

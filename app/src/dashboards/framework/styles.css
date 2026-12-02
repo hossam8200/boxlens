@@ -91,7 +91,7 @@ button { font-family: inherit; cursor: pointer; }
 
 .dash-topbar {
   position: sticky; top: 0; z-index: 20;
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 12px; flex-wrap: nowrap;
   padding: 10px 18px;
   background: var(--dash-glass);
   backdrop-filter: blur(var(--dash-blur));
@@ -863,8 +863,28 @@ select.vgm-input { cursor: pointer; }
 [data-theme='dark'] .vgm-calc-grid .vgm-ac-input { background: rgba(255,255,255,0.04); }
 .vgm-calc-grid .vgm-ac-input:focus { outline: 2px solid var(--dash-primary, #2563eb); outline-offset: 0; }
 
-/* Mobile: 2-column tiles (not 1), compact sticky switcher scrolls sideways */
-@media (max-width: 900px) { :root { --tool-sticky-top: 104px; } }
+/* Collapsible launcher: when folded the tile groups hide so the active tool rises. */
+.tool-launcher-toggle { margin-left: auto; }
+.tool-launcher.collapsed .tools-tiles { display: none; }
+.tool-launcher.collapsed { padding-bottom: 12px; }
+.tool-launcher.collapsed .tool-launcher-head { margin-bottom: 0; }
+
+/* Sticky-chip labels (short, ≤7 chars) so the row is self-describing. */
+.switch-chip .switch-chip-lbl { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.01em; }
+
+/* Honesty banners: prominent "indicative / as-of" notes on money-sensitive tools. */
+.vgm-note.indicative {
+  margin: 10px 0 0; padding: 8px 12px; border-radius: var(--dash-radius-sm);
+  background: rgba(217, 119, 6, 0.10); border: 1px solid rgba(217, 119, 6, 0.45);
+  color: #92400e; font-size: 0.82rem; line-height: 1.45;
+}
+[data-theme='dark'] .vgm-note.indicative { background: rgba(217, 119, 6, 0.16); color: #fbbf24; }
+
+/* Mobile: topbar wraps; 2-column tiles; compact sticky switcher scrolls sideways. */
+@media (max-width: 900px) {
+  :root { --tool-sticky-top: 104px; } /* fallback only — JS syncs the real height */
+  .dash-topbar { flex-wrap: wrap; }
+}
 @media (max-width: 640px) {
   .tool-group-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .tools-tiles .tile { min-height: 132px; padding: 12px 12px 10px 18px; }
@@ -872,5 +892,6 @@ select.vgm-input { cursor: pointer; }
   .tools-tiles .tile .tile-title { font-size: 0.92rem; }
   .tools-tiles .tile .tile-blurb { font-size: 0.78rem; }
   .tool-switcher-cur { flex-basis: 100%; }
+  .switch-chip .switch-chip-lbl { display: none; } /* num + dot only on phones */
 }
 

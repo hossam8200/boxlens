@@ -51,6 +51,28 @@ describe('renderTools — tile-button nav + autocomplete (jsdom)', () => {
     expect(root.querySelector<HTMLElement>('.tools-tiles .tile.active')!.dataset.tool).toBe('lc');
   });
 
+  it('sticky chips carry short self-describing labels (not number-only)', () => {
+    const labels = Array.from(root.querySelectorAll<HTMLElement>('.switch-chip-lbl')).map((n) => n.textContent);
+    expect(labels.length).toBe(10);
+    expect(labels[0]).toBe('Docs');
+    expect(labels).toContain('L/C');
+  });
+
+  it('folds the launcher after a user picks a tool (tool rises to the top)', () => {
+    expect(root.querySelector('.tool-launcher')!.classList.contains('collapsed')).toBe(false);
+    root.querySelector<HTMLButtonElement>('.tools-tiles .tile[data-tool="dg"]')!.click();
+    expect(root.querySelector('.tool-launcher')!.classList.contains('collapsed')).toBe(true);
+    expect(root.querySelector<HTMLButtonElement>('.tool-launcher-toggle')!.textContent).toContain('Show');
+  });
+
+  it('the launcher toggle re-expands the folded tile groups', () => {
+    root.querySelector<HTMLButtonElement>('.tools-tiles .tile[data-tool="dg"]')!.click();
+    expect(root.querySelector('.tool-launcher')!.classList.contains('collapsed')).toBe(true);
+    root.querySelector<HTMLButtonElement>('.tool-launcher-toggle')!.click();
+    expect(root.querySelector('.tool-launcher')!.classList.contains('collapsed')).toBe(false);
+    expect(root.querySelector<HTMLButtonElement>('.tool-launcher-toggle')!.textContent).toContain('Hide');
+  });
+
   it('Documents card has autocomplete fields for shipper / country / port / currency / incoterms / carrier', () => {
     for (const id of ['docShip', 'docShipC', 'docCons', 'docConsC', 'docCarrier', 'docPol', 'docPod', 'docInc', 'docCur']) {
       const inp = root.querySelector(`#${id}`);

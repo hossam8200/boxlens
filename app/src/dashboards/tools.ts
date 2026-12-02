@@ -103,19 +103,20 @@ const GROUPS: ToolGroup[] = [
   { id: 'cost', label: 'Cost & Commercial', accent: 'var(--cat-cost)' },
   { id: 'ops', label: 'Operations & Cargo', accent: 'var(--cat-ops)' },
 ];
-interface ToolDef { id: string; icon: string; title: string; blurb: string; badge: string; group: GroupId; }
+interface ToolDef { id: string; icon: string; title: string; blurb: string; badge: string; group: GroupId; short: string; }
 // Ordered 1–10 by workflow group; the index (+1) is the tile/chip number.
+// `short` is the sticky-chip label (kept ≤7 chars so 10 chips fit one row).
 const TOOLS: ToolDef[] = [
-  { id: 'docs', icon: '📄', title: 'Shipping Documents Generator', badge: 'OFFLINE', group: 'docs-tariffs', blurb: 'Commercial Invoice, Packing List, B/L, SLI, Certificate of Origin → PDF.' },
-  { id: 'hs', icon: '🔢', title: 'HS Code + Tariff Lookup', badge: 'OFFLINE', group: 'docs-tariffs', blurb: 'HS-6 commodity search + indicative MFN duties for US/EU/CN/JP.' },
-  { id: 'incoterms', icon: '⚖️', title: 'Incoterms 2020 Risk Matrix', badge: 'OFFLINE', group: 'docs-tariffs', blurb: 'Risk/cost transfer, carriage, insurance, clearance — all 11 terms.' },
-  { id: 'demurrage', icon: '⏱', title: 'Demurrage & Detention', badge: 'OFFLINE', group: 'cost', blurb: 'Free time + per-day charges for 8 carriers, 20/40 ft.' },
-  { id: 'claims', icon: '⚖️', title: 'Cargo Claims Limit', badge: 'OFFLINE', group: 'cost', blurb: 'Hague-Visby / Hamburg / Rotterdam SDR limits → USD.' },
-  { id: 'baf', icon: '⛽', title: 'Bunker + BAF Calculator', badge: 'OFFLINE', group: 'cost', blurb: 'Fuel cost + trade-formula Bunker Adjustment Factor per TEU.' },
-  { id: 'lc', icon: '📋', title: 'Letter of Credit Checker', badge: 'OFFLINE', group: 'cost', blurb: 'UCP 600 presentation check with discrepancy tests.' },
-  { id: 'tracking', icon: '🛰', title: 'Carrier Tracking Aggregator', badge: 'LINKS', group: 'ops', blurb: 'One number → every carrier’s official tracking page.' },
-  { id: 'dg', icon: '☣️', title: 'DG Compatibility Checker', badge: 'OFFLINE', group: 'ops', blurb: 'IMDG class-vs-class segregation (codes 1–4).' },
-  { id: 'pallet', icon: '📦', title: 'Pallet & Packaging Wizard', badge: 'OFFLINE', group: 'ops', blurb: 'Boxes-per-layer, layers, total cartons + layout grid.' },
+  { id: 'docs', icon: '📄', title: 'Shipping Documents Generator', badge: 'OFFLINE', group: 'docs-tariffs', short: 'Docs', blurb: 'Commercial Invoice, Packing List, B/L, SLI, Certificate of Origin → PDF.' },
+  { id: 'hs', icon: '🔢', title: 'HS Code + Tariff Lookup', badge: 'OFFLINE', group: 'docs-tariffs', short: 'HS', blurb: 'HS-6 commodity search + indicative MFN duties for US/EU/CN/JP.' },
+  { id: 'incoterms', icon: '⚖️', title: 'Incoterms 2020 Risk Matrix', badge: 'OFFLINE', group: 'docs-tariffs', short: 'Incot', blurb: 'Risk/cost transfer, carriage, insurance, clearance — all 11 terms.' },
+  { id: 'demurrage', icon: '⏱', title: 'Demurrage & Detention', badge: 'OFFLINE', group: 'cost', short: 'Dem', blurb: 'Free time + per-day charges for 8 carriers, 20/40 ft.' },
+  { id: 'claims', icon: '⚖️', title: 'Cargo Claims Limit', badge: 'OFFLINE', group: 'cost', short: 'Claim', blurb: 'Hague-Visby / Hamburg / Rotterdam SDR limits → USD.' },
+  { id: 'baf', icon: '⛽', title: 'Bunker + BAF Calculator', badge: 'OFFLINE', group: 'cost', short: 'BAF', blurb: 'Fuel cost + trade-formula Bunker Adjustment Factor per TEU.' },
+  { id: 'lc', icon: '📋', title: 'Letter of Credit Checker', badge: 'OFFLINE', group: 'cost', short: 'L/C', blurb: 'UCP 600 presentation check with discrepancy tests.' },
+  { id: 'tracking', icon: '🛰', title: 'Carrier Tracking Aggregator', badge: 'LINKS', group: 'ops', short: 'Track', blurb: 'One number → every carrier’s official tracking page.' },
+  { id: 'dg', icon: '☣️', title: 'DG Compatibility Checker', badge: 'OFFLINE', group: 'ops', short: 'DG', blurb: 'IMDG class-vs-class segregation (codes 1–4).' },
+  { id: 'pallet', icon: '📦', title: 'Pallet & Packaging Wizard', badge: 'OFFLINE', group: 'ops', short: 'Pallet', blurb: 'Boxes-per-layer, layers, total cartons + layout grid.' },
 ];
 
 export function renderTools(root: HTMLElement): void {
@@ -130,11 +131,14 @@ export function renderTools(root: HTMLElement): void {
   root.appendChild(head);
 
   // ---- Tool launcher: contained panel, grouped + labeled rows, numbered,
-  //      color-striped tiles (the prominent "pick a tool" zone). ----
+  //      color-striped tiles (the prominent "pick a tool" zone). Collapsible
+  //      so that once a tool is picked the panel folds away and the active
+  //      tool's form rises to the top of the page. ----
   const launcher = el('section', { class: 'glass tool-launcher' });
   launcher.innerHTML =
     '<div class="tool-launcher-head"><h2>Pick a tool</h2>' +
-    '<span class="tiny muted">10 tools · grouped by workflow</span></div>';
+    '<span class="tiny muted">10 tools · grouped by workflow</span>' +
+    '<button type="button" class="btn btn-ghost sm tool-launcher-toggle" aria-expanded="true">Hide ▾</button></div>';
   const tilesWrap = el('div', { class: 'tools-tiles', role: 'list' });
   for (const g of GROUPS) {
     const groupTools = TOOLS.filter((t) => t.group === g.id);
@@ -163,7 +167,7 @@ export function renderTools(root: HTMLElement): void {
         `<div class="tile-blurb muted small">${esc(t.blurb)}</div></div>` +
         `<div class="tile-foot"><span class="dc-badge dc-live"><span class="dot"></span>${esc(t.badge)}</span>` +
         `<span class="status-hint"></span></div>`;
-      tile.addEventListener('click', () => selectTool(t.id));
+      tile.addEventListener('click', () => selectTool(t.id, true));
       grid.appendChild(tile);
     }
     grp.appendChild(grid);
@@ -171,6 +175,9 @@ export function renderTools(root: HTMLElement): void {
   }
   launcher.appendChild(tilesWrap);
   root.appendChild(launcher);
+  // Collapse toggle: folds the tile groups so the active tool rises to the top.
+  const toggle = launcher.querySelector<HTMLButtonElement>('.tool-launcher-toggle')!;
+  toggle.addEventListener('click', () => setLauncherCollapsed(!launcher.classList.contains('collapsed')));
 
   // ---- Sticky compact switcher bar: breadcrumb + 10 numbered chips, always
   //      reachable while you are deep in a tool's form/results. ----
@@ -179,7 +186,8 @@ export function renderTools(root: HTMLElement): void {
     const num = TOOLS.findIndex((x) => x.id === t.id) + 1;
     return `<button type="button" class="switch-chip" data-tool="${t.id}" data-cat="${t.group}" ` +
       `title="${escAttr(t.title)}" aria-label="${escAttr(t.title)}">` +
-      `<span class="switch-chip-num">${num}</span><span class="switch-chip-dot"></span></button>`;
+      `<span class="switch-chip-num">${num}</span><span class="switch-chip-lbl">${esc(t.short)}</span>` +
+      `<span class="switch-chip-dot"></span></button>`;
   }).join('');
   switcher.innerHTML =
     '<div class="tool-switcher-cur"><span class="tiny muted">Showing</span>' +
@@ -187,7 +195,7 @@ export function renderTools(root: HTMLElement): void {
     `<div class="tool-switcher-chips">${chipsHtml}</div>`;
   root.appendChild(switcher);
   for (const chip of switcher.querySelectorAll<HTMLButtonElement>('.switch-chip')) {
-    chip.addEventListener('click', () => selectTool(chip.dataset.tool ?? ''));
+    chip.addEventListener('click', () => selectTool(chip.dataset.tool ?? '', true));
   }
 
   // ---- Panel: every tool card rendered; only the active one is shown ----
@@ -210,8 +218,17 @@ export function renderTools(root: HTMLElement): void {
   // ---- Default to the first tool ----
   selectTool(TOOLS[0]!.id);
 
-  // ---- Show one tool at a time + highlight its tile + sticky chip ----
-  function selectTool(id: string): void {
+  // ---- Fold/unfold the launcher. When folded the tile groups hide and the
+  //      active tool's card rises to just under the sticky switcher. ----
+  function setLauncherCollapsed(collapsed: boolean): void {
+    launcher.classList.toggle('collapsed', collapsed);
+    toggle.textContent = collapsed ? 'Show tools ▾' : 'Hide ▾';
+    toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
+
+  // ---- Show one tool at a time + highlight its tile + sticky chip. A
+  //      user-initiated pick also folds the launcher so the tool rises up. ----
+  function selectTool(id: string, userInitiated = false): void {
     for (const card of root.querySelectorAll<HTMLElement>('.tools-card')) {
       card.hidden = card.id !== `tool-${id}`;
     }
@@ -227,6 +244,7 @@ export function renderTools(root: HTMLElement): void {
     }
     const name = root.querySelector<HTMLElement>('#toolsActiveName');
     if (name) name.textContent = TOOLS.find((t) => t.id === id)?.title ?? id;
+    if (userInitiated) setLauncherCollapsed(true);
     // Bring the just-shown card into view (jsdom / SSR have no scrollIntoView).
     const card = root.querySelector<HTMLElement>(`#tool-${id}`);
     if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' });
@@ -450,6 +468,7 @@ function wireDemurrage(_root: HTMLElement): void {
     '<div><label for="dmD">Demurrage days (full)</label><input id="dmD" class="vgm-input" type="number" placeholder="6" /></div>' +
     '<div><label for="dmT">Detention days (empty)</label><input id="dmT" class="vgm-input" type="number" placeholder="6" /></div>' +
     '</div>' +
+    '<div class="vgm-note indicative"><b>Indicative rates.</b> Free time and per-day charges depend on your carrier contract and change often — these are a curated 2024 public schedule. Confirm the live tariff in your agreement or the carrier’s published schedule before quoting.</div>' +
     '<div class="vgm-row"><button class="btn btn-primary" id="dmGo" type="button">Compute</button></div>' +
     '<div id="dmResult" class="vgm-result" aria-live="polite"></div>';
   $<HTMLButtonElement>('#dmGo')!.addEventListener('click', () => {
@@ -463,7 +482,8 @@ function wireDemurrage(_root: HTMLElement): void {
       kv('Detention free', String(r.detention.freeDays)) +
       kv('Detention chargeable', r.detention.chargeableDays + ' d') +
       kv('Detention cost', '$' + r.detention.costUsd.toLocaleString('en-US')) +
-      kv('Total', '<b>$' + r.totalUsd.toLocaleString('en-US') + '</b>') + '</div>';
+      kv('Total', '<b>$' + r.totalUsd.toLocaleString('en-US') + '</b>') + '</div>' +
+      '<div class="tiny muted" style="margin-top:8px">Indicative only — curated 2024 public schedule; verify the live carrier tariff before quoting.</div>';
   });
 }
 

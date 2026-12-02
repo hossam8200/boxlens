@@ -173,7 +173,7 @@ export function tariffFor(input: TariffInput): TariffResult {
     return { hs6: input.hs6, market: input.market, dutyPct: 0, dutyUsd: 0, found: false, note: 'HS code or market duty not in the curated subset — consult the official HTSUS/TARIC schedule.' };
   }
   const duty = Math.round(input.customsValueUsd * (pct / 100) * 100) / 100;
-  return { hs6: input.hs6, market: input.market, dutyPct: pct, dutyUsd: duty, found: true, note: `Indicative MFN ad-valorem ${pct}% for ${input.market.toUpperCase()} on HS ${input.hs6}. Confirm against the official schedule + any FTA preference.` };
+  return { hs6: input.hs6, market: input.market, dutyPct: pct, dutyUsd: duty, found: true, note: `Indicative MFN ad-valorem ${pct}% for ${input.market.toUpperCase()} on HS ${input.hs6} — as of 2024, source: WTO MFN applied rates (curated subset). Confirm against the official schedule (HTSUS for US, TARIC for EU, China Customs, Japan Customs) and any FTA preference before paying.` };
 }
 
 // ===========================================================================

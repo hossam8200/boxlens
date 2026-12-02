@@ -166,12 +166,25 @@ export function mountShell(root: HTMLElement): Shell {
       if (meta && id !== 'health') filterHost.appendChild(buildFilterBar());
       else if (meta) filterHost.appendChild(el('span', { class: 'muted small', style: 'align-self:center' }, ['Platform-wide metrics — no port/country filter']));
       else filterHost.appendChild(el('span', { class: 'muted small', style: 'align-self:center' }, ['Pick a dashboard']));
+      void syncStickyOffset();
       return;
     }
     const m = MODE_META[mode];
     title.textContent = m.title;
     crumb.textContent = m.crumb;
-    filterHost.appendChild(el('span', { class: 'muted small', style: 'align-self:center' }, [m.hint]));
+    // filterHost stays empty on section pages (Features/VGM/Tools/API): the
+    // title + crumb already carry the context, and an extra hint row was
+    // forcing the topbar to wrap to ~165 px.
+    void syncStickyOffset();
+  }
+
+  // Keep the Tools sticky switcher pinned exactly below the topbar, whatever
+  // the topbar's current height is (it changes when the filter bar shows/hides
+  // and when pills wrap on narrow screens). Measured at runtime so the hard
+  // rule "sticky-top = topbar height" always holds.
+  function syncStickyOffset(): void {
+    const h = topbar.getBoundingClientRect?.().height ?? topbar.offsetHeight;
+    if (h > 0) document.documentElement.style.setProperty('--tool-sticky-top', `${Math.round(h)}px`);
   }
 
   async function navigate(id: DashboardId | null): Promise<void> {
@@ -374,6 +387,12 @@ export function mountShell(root: HTMLElement): Shell {
   } else {
     void renderRoute(readDashboard(), readFilters());
   }
+
+  // Keep the Tools sticky-switcher offset synced to the live topbar height:
+  // re-measure on resize and once after first paint (async route renders
+  // settle after the init call above).
+  window.addEventListener('resize', syncStickyOffset, { passive: true });
+  requestAnimationFrame(syncStickyOffset);
 
   return shell;
 }
